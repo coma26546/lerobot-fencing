@@ -26,6 +26,10 @@ def test_fencing_arm_has_distinct_registered_type():
     assert config.shoulder_pitch_gear_ratio == 2.0
     assert config.position_p_coefficient == 32
     assert config.position_i_coefficient == 2
+    assert config.position_pid_gains == {
+        "shoulder_yaw": {"p": 48},
+        "shoulder_pitch": {"p": 48},
+    }
     assert config.torque_limit == 1000
     assert config.acceleration == 254
 
@@ -111,7 +115,8 @@ def test_connect_passive_uses_full_strength_fencing_tuning(tmp_path):
             maximum_acceleration=254, acceleration=254
         )
         for motor in physical_bus.motors:
-            assert call("P_Coefficient", motor, 32) in physical_bus.write.call_args_list
+            expected_p = 48 if motor in {"shoulder_yaw", "shoulder_pitch"} else 32
+            assert call("P_Coefficient", motor, expected_p) in physical_bus.write.call_args_list
             assert call("I_Coefficient", motor, 2) in physical_bus.write.call_args_list
             assert call("Torque_Limit", motor, 1000) in physical_bus.write.call_args_list
 

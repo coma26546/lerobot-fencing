@@ -43,7 +43,12 @@ class FencingArmConfig(RobotConfig):
     position_p_coefficient: int = 32
     position_i_coefficient: int = 2
     position_d_coefficient: int = 32
-    position_pid_gains: dict[str, dict[str, int]] = field(default_factory=dict)
+    position_pid_gains: dict[str, dict[str, int]] = field(
+        default_factory=lambda: {
+            "shoulder_yaw": {"p": 48},
+            "shoulder_pitch": {"p": 48},
+        }
+    )
     torque_limit: int = 1000
     acceleration: int = 254
 
