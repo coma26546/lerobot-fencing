@@ -116,6 +116,40 @@ def test_connect_passive_uses_full_strength_fencing_tuning(tmp_path):
             assert call("Torque_Limit", motor, 1000) in physical_bus.write.call_args_list
 
 
+def test_connect_passive_supports_per_motor_pid_gains(tmp_path):
+    config = FencingArmConfig(
+        port_1="/dev/bus1",
+        port_2="/dev/bus2",
+        calibration_dir=tmp_path,
+        position_pid_gains={
+            "shoulder_yaw": {"p": 48, "i": 3, "d": 36},
+            "shoulder_pitch": {"p": 48},
+        },
+    )
+
+    with patch("lerobot.robots.fencing_arm.split_bus.FeetechMotorsBus") as bus_class:
+        bus_1 = MagicMock()
+        bus_1.motors = {"shoulder_yaw": MagicMock(), "shoulder_pitch": MagicMock()}
+        bus_1.is_connected = False
+        bus_1.connect.side_effect = lambda: setattr(bus_1, "is_connected", True)
+        bus_2 = MagicMock()
+        bus_2.motors = {
+            "elbow_pitch": MagicMock(),
+            "elbow_roll": MagicMock(),
+            "wrist_pitch": MagicMock(),
+        }
+        bus_2.is_connected = False
+        bus_2.connect.side_effect = lambda: setattr(bus_2, "is_connected", True)
+        bus_class.side_effect = [bus_1, bus_2]
+        arm = FencingArm(config)
+        arm.connect_passive(calibrate=False)
+
+    assert call("P_Coefficient", "shoulder_yaw", 48) in bus_1.write.call_args_list
+    assert call("I_Coefficient", "shoulder_yaw", 3) in bus_1.write.call_args_list
+    assert call("D_Coefficient", "shoulder_yaw", 36) in bus_1.write.call_args_list
+    assert call("P_Coefficient", "shoulder_pitch", 48) in bus_1.write.call_args_list
+
+
 def test_move_to_pose_synchronizes_joints_with_different_travel():
     arm = FencingArm.__new__(FencingArm)
     start = dict.fromkeys(FENCING_ARM_JOINT_KEYS, 0.0)

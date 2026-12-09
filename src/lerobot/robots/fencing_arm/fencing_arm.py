@@ -89,10 +89,14 @@ class FencingArm(SOFollower):
             acceleration=self.config.acceleration,
         )
         for motor in self.bus.motors:
+            gains = self.config.position_pid_gains.get(motor, {})
+            p_coefficient = gains.get("p", self.config.position_p_coefficient)
+            i_coefficient = gains.get("i", self.config.position_i_coefficient)
+            d_coefficient = gains.get("d", self.config.position_d_coefficient)
             self.bus.write("Operating_Mode", motor, OperatingMode.POSITION.value)
-            self.bus.write("P_Coefficient", motor, self.config.position_p_coefficient)
-            self.bus.write("I_Coefficient", motor, self.config.position_i_coefficient)
-            self.bus.write("D_Coefficient", motor, self.config.position_d_coefficient)
+            self.bus.write("P_Coefficient", motor, p_coefficient)
+            self.bus.write("I_Coefficient", motor, i_coefficient)
+            self.bus.write("D_Coefficient", motor, d_coefficient)
             self.bus.write("Torque_Limit", motor, self.config.torque_limit)
         logger.info(f"{self} connected with torque disabled.")
 

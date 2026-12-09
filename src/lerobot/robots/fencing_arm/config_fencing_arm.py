@@ -43,6 +43,7 @@ class FencingArmConfig(RobotConfig):
     position_p_coefficient: int = 32
     position_i_coefficient: int = 2
     position_d_coefficient: int = 32
+    position_pid_gains: dict[str, dict[str, int]] = field(default_factory=dict)
     torque_limit: int = 1000
     acceleration: int = 254
 
@@ -70,6 +71,18 @@ class FencingArmConfig(RobotConfig):
         ):
             if not 0 <= value <= 254:
                 raise ValueError(f"{name} must be between 0 and 254")
+
+        valid_motors = {"shoulder_yaw", "shoulder_pitch", "elbow_pitch", "elbow_roll", "wrist_pitch"}
+        for motor_name, gains in self.position_pid_gains.items():
+            if motor_name not in valid_motors:
+                raise ValueError(f"Unknown motor name in position_pid_gains: {motor_name}")
+            if not isinstance(gains, dict):
+                raise ValueError(f"PID gains for {motor_name} must be an object")
+            for gain_name, value in gains.items():
+                if gain_name not in {"p", "i", "d"}:
+                    raise ValueError(f"Unknown PID gain {gain_name} for motor {motor_name}")
+                if not isinstance(value, int) or not 0 <= value <= 254:
+                    raise ValueError(f"PID gain {gain_name} for motor {motor_name} must be an integer from 0 to 254")
         if not 0 <= self.torque_limit <= 1000:
             raise ValueError("torque_limit must be between 0 and 1000")
         if not 0 <= self.wrap_low_threshold < self.wrap_high_threshold <= 4095:
