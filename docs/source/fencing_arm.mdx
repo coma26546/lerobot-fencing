@@ -434,7 +434,7 @@ arm and disables torque. An external power disconnect is still required because 
 protect against a crashed process, disconnected USB cable, or controller fault.
 
 The fencing arm does not use the generic SO follower's reduced holding gain. Its fallback Feetech
-position-loop coefficients are P/I/D `32/2/32`, with tracked per-joint P overrides: `shoulder_yaw=200`,
+position-loop coefficients are P/I/D `32/2/32`, with tracked per-joint P overrides: `shoulder_yaw=160`,
 `shoulder_pitch=64`, and `elbow_pitch=128`. The remaining joints use the fallback P value. These defaults
 are set in `FencingArmConfig.position_pid_gains`; per-run overrides are available with
 `--robot.position_pid_gains`. The arm also uses the maximum runtime torque limit (`1000`) and acceleration

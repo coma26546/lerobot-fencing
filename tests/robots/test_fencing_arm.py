@@ -28,7 +28,7 @@ def test_fencing_arm_has_distinct_registered_type():
     assert config.position_p_coefficient == 32
     assert config.position_i_coefficient == 2
     assert config.position_pid_gains == {
-        "shoulder_yaw": {"p": 200},
+        "shoulder_yaw": {"p": 160},
         "shoulder_pitch": {"p": 64},
         "elbow_pitch": {"p": 128},
     }
@@ -120,7 +120,7 @@ def test_connect_passive_uses_full_strength_fencing_tuning(tmp_path):
         )
         for motor in physical_bus.motors:
             expected_p = {
-                "shoulder_yaw": 200,
+                "shoulder_yaw": 160,
                 "shoulder_pitch": 64,
                 "elbow_pitch": 128,
             }.get(motor, 32)
