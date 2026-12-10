@@ -312,6 +312,8 @@ class FencingArm(SOFollower):
                 for key in FENCING_ARM_JOINT_KEYS
             }
             previous = {key: float(value) for key, value in self.send_action(action).items()}
+            if self.telemetry_recorder is not None and self.telemetry_recorder.should_capture():
+                self.get_observation()
             time.sleep(1 / fps)
 
     @staticmethod

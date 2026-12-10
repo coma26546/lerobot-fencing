@@ -1,16 +1,50 @@
 """Hardware-free checks for resting before releasing the fencing arm."""
 
+import csv
 import inspect
-import unittest
 import tempfile
+import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from lerobot.scripts import lerobot_fencing_arm_poses as scripts
 from lerobot.robots.fencing_arm.telemetry import FencingArmTelemetryRecorder
+from lerobot.scripts import lerobot_fencing_arm_poses as scripts
 
 
 class RestShutdownTests(unittest.TestCase):
+    def test_telemetry_can_capture_only_the_selected_motor(self):
+        bus = MagicMock()
+        bus.sync_read.side_effect = [
+            {"elbow_pitch": 12.0},
+            {"elbow_pitch": 3},
+            {"elbow_pitch": 120},
+            {"elbow_pitch": -4},
+            {"elbow_pitch": 25},
+            {"elbow_pitch": 40},
+        ]
+        positions = {
+            "shoulder_yaw.pos": 0.0,
+            "shoulder_pitch.pos": 0.0,
+            "elbow_pitch.pos": 0.0,
+            "elbow_roll.pos": 0.0,
+            "wrist_pitch.pos": 0.0,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            recorder = FencingArmTelemetryRecorder(
+                Path(directory), sample_fps=10, motor_name="elbow_pitch"
+            )
+            recorder.capture(bus, positions)
+            recorder.close()
+
+            with recorder.csv_path.open(newline="", encoding="utf-8") as file:
+                rows = list(csv.DictReader(file))
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["motor"], "elbow_pitch")
+        self.assertEqual(rows[0]["goal_position_deg"], "12.0")
+        self.assertEqual(rows[0]["current_raw"], "-4")
+        self.assertTrue(all(call.args[1] == "elbow_pitch" for call in bus.sync_read.call_args_list))
+
     def test_diagnostic_summary_uses_magnitudes_and_reports_missing_samples(self):
         with tempfile.TemporaryDirectory() as directory:
             recorder = FencingArmTelemetryRecorder(Path(directory))

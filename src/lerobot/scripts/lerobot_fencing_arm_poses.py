@@ -6,12 +6,12 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-from dataclasses import dataclass
-from datetime import datetime
 import json
-from pathlib import Path
 import threading
 import time
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 
 import draccus
 
@@ -19,8 +19,8 @@ from lerobot.robots.fencing_arm import (
     FENCING_ARM_JOINT_KEYS,
     FencingArm,
     FencingArmConfig,
-    MotionKeyframe,
     FencingArmTelemetryRecorder,
+    MotionKeyframe,
 )
 from lerobot.utils.utils import init_logging
 
@@ -192,6 +192,7 @@ def _run_pose(
     config: RunPoseConfig,
     telemetry_output_dir: Path | None = None,
     telemetry_fps: float = 5.0,
+    telemetry_motor_name: str | None = None,
 ) -> None:
     init_logging()
     _require_robot_id(config.robot)
@@ -205,7 +206,7 @@ def _run_pose(
     if telemetry_output_dir is not None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         run_dir = telemetry_output_dir / f"{config.pose}_{timestamp}"
-        telemetry = FencingArmTelemetryRecorder(run_dir, telemetry_fps)
+        telemetry = FencingArmTelemetryRecorder(run_dir, telemetry_fps, telemetry_motor_name)
         arm.telemetry_recorder = telemetry
         print(f"Telemetry will be saved incrementally to {telemetry.csv_path}")
 
@@ -292,12 +293,18 @@ def _run_pose(
 class RunTelemetryConfig(RunPoseConfig):
     output_dir: Path = Path("outputs/fencing_arm_telemetry")
     telemetry_fps: float = 5.0
+    motor_name: str | None = None
 
 
 @draccus.wrap()
 def run_pose_telemetry(config: RunTelemetryConfig) -> None:
     """Run a pose or recording while saving servo telemetry and graphs."""
-    _run_pose(config, telemetry_output_dir=config.output_dir, telemetry_fps=config.telemetry_fps)
+    _run_pose(
+        config,
+        telemetry_output_dir=config.output_dir,
+        telemetry_fps=config.telemetry_fps,
+        telemetry_motor_name=config.motor_name,
+    )
 
 
 @dataclass

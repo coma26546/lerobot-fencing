@@ -6,6 +6,7 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
 
 from lerobot.motors import Motor, MotorNormMode
@@ -27,8 +28,9 @@ def test_fencing_arm_has_distinct_registered_type():
     assert config.position_p_coefficient == 32
     assert config.position_i_coefficient == 2
     assert config.position_pid_gains == {
-        "shoulder_yaw": {"p": 48},
-        "shoulder_pitch": {"p": 48},
+        "shoulder_yaw": {"p": 200},
+        "shoulder_pitch": {"p": 64},
+        "elbow_pitch": {"p": 128},
     }
     assert config.torque_limit == 1000
     assert config.acceleration == 254
@@ -115,7 +117,11 @@ def test_connect_passive_uses_full_strength_fencing_tuning(tmp_path):
             maximum_acceleration=254, acceleration=254
         )
         for motor in physical_bus.motors:
-            expected_p = 48 if motor in {"shoulder_yaw", "shoulder_pitch"} else 32
+            expected_p = {
+                "shoulder_yaw": 200,
+                "shoulder_pitch": 64,
+                "elbow_pitch": 128,
+            }.get(motor, 32)
             assert call("P_Coefficient", motor, expected_p) in physical_bus.write.call_args_list
             assert call("I_Coefficient", motor, 2) in physical_bus.write.call_args_list
             assert call("Torque_Limit", motor, 1000) in physical_bus.write.call_args_list
@@ -174,3 +180,31 @@ def test_move_to_pose_synchronizes_joints_with_different_travel():
         action["shoulder_yaw.pos"] = float(step)
         expected_actions.append(call(action))
     assert arm.send_action.call_args_list == expected_actions
+
+
+def test_play_recording_samples_feedback_when_telemetry_is_due():
+    positions = dict.fromkeys(FENCING_ARM_JOINT_KEYS, 0.0)
+    target = dict.fromkeys(FENCING_ARM_JOINT_KEYS, 1.0)
+    recording = SimpleNamespace(
+        samples=[
+            {"time_s": 0.0, "positions": positions},
+            {"time_s": 0.1, "positions": target},
+        ],
+        trim_start_s=0.0,
+        trim_end_s=0.0,
+        playback_speed=1.0,
+        smoothing_window=1,
+        joint_delays_s={},
+    )
+    arm = FencingArm.__new__(FencingArm)
+    arm.pose_store = MagicMock()
+    arm.pose_store.load_recording.return_value = recording
+    arm.get_observation = MagicMock(return_value=positions)
+    arm.send_action = MagicMock(side_effect=lambda action: action)
+    arm.telemetry_recorder = MagicMock()
+    arm.telemetry_recorder.should_capture.return_value = True
+
+    with patch("lerobot.robots.fencing_arm.fencing_arm.time.sleep"):
+        arm.play_recording("cut5", fps=10)
+
+    assert arm.get_observation.call_count == 3

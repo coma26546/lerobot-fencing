@@ -369,6 +369,24 @@ Telemetry adds serial-bus reads during control. Start with `--telemetry_fps=5`; 
 graphs but can reduce the motion-control update rate. SVG files open directly in a browser or VS Code and do
 not require matplotlib or another plotting dependency.
 
+For a focused run, select one motor by joint name. The CSV and graphs then contain only that motor, while
+recorded-motion playback samples actual feedback at the telemetry rate:
+
+```bash
+uv run lerobot-fencing-arm-run-telemetry \
+    --robot.port_1=COM4 \
+    --robot.port_2=COM3 \
+    --robot.id=fencing_arm_01 \
+    --pose=cut5 \
+    --motor_name=elbow_pitch \
+    --telemetry_fps=10
+```
+
+`--motor_name` accepts `shoulder_yaw`, `shoulder_pitch`, `elbow_pitch`, `elbow_roll`, or `wrist_pitch`.
+The run uses the recording's saved playback speed. Current is reported in raw controller units; its amp
+conversion is not verified for these motors. Compare readings across runs rather than treating them as
+calibrated current measurements.
+
 In the interactive fencing-arm console, moves can be entered by their full name or with these number
 shortcuts: `1=cut5`, `2=cut4`, `3=cut3`, `4=parry4`, `5=parry5`, and `6=parry3`. Shortcut `6` becomes usable
 as soon as a pose, keyframe motion, or recording named `parry3` exists. The JSON pose file is reloaded before
@@ -411,12 +429,14 @@ Press Ctrl+C at a confirmation prompt or while holding to abort. The command's c
 arm and disables torque. An external power disconnect is still required because software cleanup cannot
 protect against a crashed process, disconnected USB cable, or controller fault.
 
-The fencing arm does not use the generic SO follower's reduced holding gain. By default it programs the
-Feetech position-loop coefficients to P/I/D `32/0/32`, uses the maximum runtime torque limit (`1000`), and
-sets acceleration to `254`. These can be changed with `--robot.position_p_coefficient`,
-`--robot.position_i_coefficient`, `--robot.position_d_coefficient`, `--robot.torque_limit`, and
-`--robot.acceleration`. Increasing stiffness or torque raises impact, pinch, overheating, and drivetrain-load
-risk; test changes without the saber first and keep an accessible power disconnect.
+The fencing arm does not use the generic SO follower's reduced holding gain. Its fallback Feetech
+position-loop coefficients are P/I/D `32/2/32`, with tracked per-joint P overrides: `shoulder_yaw=200`,
+`shoulder_pitch=64`, and `elbow_pitch=128`. The remaining joints use the fallback P value. These defaults
+are set in `FencingArmConfig.position_pid_gains`; per-run overrides are available with
+`--robot.position_pid_gains`. The arm also uses the maximum runtime torque limit (`1000`) and acceleration
+`254`, configurable with `--robot.torque_limit` and `--robot.acceleration`. Increasing stiffness or torque
+raises impact, pinch, overheating, and drivetrain-load risk; test changes without the saber first and keep an
+accessible power disconnect.
 
 ## Encoder wraparound hold
 

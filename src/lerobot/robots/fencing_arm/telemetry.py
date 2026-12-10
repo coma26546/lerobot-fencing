@@ -15,11 +15,15 @@ MOTOR_NAMES = tuple(key.removesuffix(".pos") for key in FENCING_ARM_JOINT_KEYS)
 class FencingArmTelemetryRecorder:
     """Incrementally persist servo telemetry and render it after a run."""
 
-    def __init__(self, output_dir: Path, sample_fps: float = 5.0):
+    def __init__(self, output_dir: Path, sample_fps: float = 5.0, motor_name: str | None = None):
         if sample_fps <= 0:
             raise ValueError("telemetry sample_fps must be greater than zero")
+        if motor_name is not None and motor_name not in MOTOR_NAMES:
+            raise ValueError(f"Unknown FencingArm motor {motor_name!r}; choose from {', '.join(MOTOR_NAMES)}")
         self.output_dir = output_dir
         self.sample_period = 1 / sample_fps
+        self.motor_name = motor_name
+        self.motor_names = (motor_name,) if motor_name is not None else MOTOR_NAMES
         self.csv_path = output_dir / "telemetry.csv"
         self.started_at = time.monotonic()
         self.next_sample_at = self.started_at
@@ -50,14 +54,14 @@ class FencingArmTelemetryRecorder:
             return
         self.next_sample_at = now + self.sample_period
         values = {
-            "goal_position": bus.sync_read("Goal_Position"),
-            "velocity_raw": bus.sync_read("Present_Velocity", normalize=False),
-            "voltage_raw": bus.sync_read("Present_Voltage", normalize=False),
-            "current_raw": bus.sync_read("Present_Current", normalize=False),
-            "load_raw": bus.sync_read("Present_Load", normalize=False),
-            "temperature_c": bus.sync_read("Present_Temperature", normalize=False),
+            "goal_position": self._sync_read(bus, "Goal_Position"),
+            "velocity_raw": self._sync_read(bus, "Present_Velocity", normalize=False),
+            "voltage_raw": self._sync_read(bus, "Present_Voltage", normalize=False),
+            "current_raw": self._sync_read(bus, "Present_Current", normalize=False),
+            "load_raw": self._sync_read(bus, "Present_Load", normalize=False),
+            "temperature_c": self._sync_read(bus, "Present_Temperature", normalize=False),
         }
-        for motor in MOTOR_NAMES:
+        for motor in self.motor_names:
             self.writer.writerow(
                 {
                     "time_s": now - self.started_at,
@@ -79,6 +83,14 @@ class FencingArmTelemetryRecorder:
             os.fsync(self.file.fileno())
             self.last_sync_at = now
 
+    def _sync_read(self, bus, register: str, **kwargs):
+        if self.motor_name is None:
+            return bus.sync_read(register, **kwargs)
+        return bus.sync_read(register, self.motor_name, **kwargs)
+
+    def should_capture(self) -> bool:
+        return time.monotonic() >= self.next_sample_at
+
     def close(self) -> None:
         if not self.file.closed:
             self.file.flush()
@@ -88,7 +100,7 @@ class FencingArmTelemetryRecorder:
     def print_summary(self) -> None:
         """Report sampled magnitudes; peaks are sampled peaks, not continuous maxima."""
         self.close()
-        samples = {motor: [] for motor in MOTOR_NAMES}
+        samples = {motor: [] for motor in self.motor_names}
         with self.csv_path.open(newline="", encoding="utf-8") as file:
             for row in csv.DictReader(file):
                 samples[row["motor"]].append(
@@ -181,9 +193,9 @@ class FencingArmTelemetryRecorder:
                 f'<text x="{left - 10}" y="{top + 5}" text-anchor="end">{y_max:.2f}</text>',
                 f'<text x="{left - 10}" y="{top + plot_height + 5}" text-anchor="end">{y_min:.2f}</text>',
             ]
-            for index, motor in enumerate(MOTOR_NAMES):
+            for index, motor in enumerate(self.motor_names):
                 motor_rows = [row for row in rows if row["motor"] == motor]
-                color = colors[index]
+                color = colors[MOTOR_NAMES.index(motor)]
                 svg.append(
                     f'<polyline points="{" ".join(point(row) for row in motor_rows)}" '
                     f'fill="none" stroke="{color}" stroke-width="2"/>'
