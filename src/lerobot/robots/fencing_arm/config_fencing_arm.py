@@ -50,6 +50,7 @@ class FencingArmConfig(RobotConfig):
             "elbow_pitch": {"p": 128},
         }
     )
+    protection_current_limits: dict[str, int] = field(default_factory=lambda: {"shoulder_pitch": 2000})
     torque_limit: int = 1000
     acceleration: int = 254
 
@@ -89,6 +90,13 @@ class FencingArmConfig(RobotConfig):
                     raise ValueError(f"Unknown PID gain {gain_name} for motor {motor_name}")
                 if not isinstance(value, int) or not 0 <= value <= 254:
                     raise ValueError(f"PID gain {gain_name} for motor {motor_name} must be an integer from 0 to 254")
+        for motor_name, value in self.protection_current_limits.items():
+            if motor_name not in valid_motors:
+                raise ValueError(f"Unknown motor name in protection_current_limits: {motor_name}")
+            if not isinstance(value, int) or not 1 <= value <= 5000:
+                raise ValueError(
+                    f"Protection current for {motor_name} must be an integer from 1 to 5000"
+                )
         if not 0 <= self.torque_limit <= 1000:
             raise ValueError("torque_limit must be between 0 and 1000")
         if not 0 <= self.wrap_low_threshold < self.wrap_high_threshold <= 4095:

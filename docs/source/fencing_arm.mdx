@@ -440,7 +440,9 @@ are set in `FencingArmConfig.position_pid_gains`; per-run overrides are availabl
 `--robot.position_pid_gains`. The arm also uses the maximum runtime torque limit (`1000`) and acceleration
 `254`, configurable with `--robot.torque_limit` and `--robot.acceleration`. Increasing stiffness or torque
 raises impact, pinch, overheating, and drivetrain-load risk; test changes without the saber first and keep an
-accessible power disconnect.
+accessible power disconnect. The `shoulder_pitch` motor's `Protection_Current` is set to `2000` raw units
+when its stored value differs; this is a motor-side EEPROM setting and is only written when needed. Use the
+exact motor manual to choose a safe value.
 
 ## Encoder wraparound hold
 

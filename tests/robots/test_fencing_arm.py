@@ -32,6 +32,7 @@ def test_fencing_arm_has_distinct_registered_type():
         "shoulder_pitch": {"p": 64},
         "elbow_pitch": {"p": 128},
     }
+    assert config.protection_current_limits == {"shoulder_pitch": 2000}
     assert config.torque_limit == 1000
     assert config.acceleration == 254
 
@@ -100,6 +101,7 @@ def test_connect_passive_uses_full_strength_fencing_tuning(tmp_path):
         bus_1.motors = {"shoulder_yaw": MagicMock(), "shoulder_pitch": MagicMock()}
         bus_1.is_connected = False
         bus_1.connect.side_effect = lambda: setattr(bus_1, "is_connected", True)
+        bus_1.sync_read.return_value = {"shoulder_pitch": 500}
         bus_2 = MagicMock()
         bus_2.motors = {
             "elbow_pitch": MagicMock(),
@@ -125,6 +127,32 @@ def test_connect_passive_uses_full_strength_fencing_tuning(tmp_path):
             assert call("P_Coefficient", motor, expected_p) in physical_bus.write.call_args_list
             assert call("I_Coefficient", motor, 2) in physical_bus.write.call_args_list
             assert call("Torque_Limit", motor, 1000) in physical_bus.write.call_args_list
+    protection_current_write = call("Protection_Current", "shoulder_pitch", 2000, normalize=False)
+    assert protection_current_write in bus_1.write.call_args_list
+
+
+def test_connect_passive_skips_protection_current_write_when_already_configured(tmp_path):
+    config = FencingArmConfig(port_1="/dev/bus1", port_2="/dev/bus2", calibration_dir=tmp_path)
+
+    with patch("lerobot.robots.fencing_arm.split_bus.FeetechMotorsBus") as bus_class:
+        bus_1 = MagicMock()
+        bus_1.motors = {"shoulder_yaw": MagicMock(), "shoulder_pitch": MagicMock()}
+        bus_1.is_connected = False
+        bus_1.connect.side_effect = lambda: setattr(bus_1, "is_connected", True)
+        bus_1.sync_read.return_value = {"shoulder_pitch": 2000}
+        bus_2 = MagicMock()
+        bus_2.motors = {
+            "elbow_pitch": MagicMock(),
+            "elbow_roll": MagicMock(),
+            "wrist_pitch": MagicMock(),
+        }
+        bus_2.is_connected = False
+        bus_2.connect.side_effect = lambda: setattr(bus_2, "is_connected", True)
+        bus_class.side_effect = [bus_1, bus_2]
+        arm = FencingArm(config)
+        arm.connect_passive(calibrate=False)
+
+    assert call("Protection_Current", "shoulder_pitch") not in bus_1.write.call_args_list
 
 
 def test_connect_passive_supports_per_motor_pid_gains(tmp_path):
@@ -143,6 +171,7 @@ def test_connect_passive_supports_per_motor_pid_gains(tmp_path):
         bus_1.motors = {"shoulder_yaw": MagicMock(), "shoulder_pitch": MagicMock()}
         bus_1.is_connected = False
         bus_1.connect.side_effect = lambda: setattr(bus_1, "is_connected", True)
+        bus_1.sync_read.return_value = {"shoulder_pitch": 2000}
         bus_2 = MagicMock()
         bus_2.motors = {
             "elbow_pitch": MagicMock(),

@@ -98,6 +98,17 @@ class FencingArm(SOFollower):
             self.bus.write("I_Coefficient", motor, i_coefficient)
             self.bus.write("D_Coefficient", motor, d_coefficient)
             self.bus.write("Torque_Limit", motor, self.config.torque_limit)
+            protection_current = self.config.protection_current_limits.get(motor)
+            if protection_current is not None:
+                current_value = self.bus.sync_read("Protection_Current", motor, normalize=False)[motor]
+                if current_value != protection_current:
+                    self.bus.write("Protection_Current", motor, protection_current, normalize=False)
+                    logger.info(
+                        "Updated %s Protection_Current from %s to %s",
+                        motor,
+                        current_value,
+                        protection_current,
+                    )
         logger.info(f"{self} connected with torque disabled.")
 
     def prepare_for_motion(self) -> dict[str, float]:
