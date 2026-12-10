@@ -88,6 +88,21 @@ class FencingArmTelemetryRecorder:
             return bus.sync_read(register, **kwargs)
         return bus.sync_read(register, self.motor_name, **kwargs)
 
+    def print_motor_protection(self, bus) -> None:
+        """Print raw device-side torque and current protection registers."""
+        print("\nMotor protection settings (raw register values)")
+        print(f"{'Motor':<16} {'Max torque':>12} {'Protection current':>20} {'Runtime torque':>16}")
+        for motor in self.motor_names:
+            values = {
+                register: bus.sync_read(register, motor, normalize=False)[motor]
+                for register in ("Max_Torque_Limit", "Protection_Current", "Torque_Limit")
+            }
+            print(
+                f"{motor:<16} {values['Max_Torque_Limit']:>12} "
+                f"{values['Protection_Current']:>20} {values['Torque_Limit']:>16}"
+            )
+        print("Register values are motor/firmware-specific; check the exact motor manual before changing them.")
+
     def should_capture(self) -> bool:
         return time.monotonic() >= self.next_sample_at
 

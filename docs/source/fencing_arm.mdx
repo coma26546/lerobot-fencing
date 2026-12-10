@@ -332,12 +332,13 @@ uv run lerobot-fencing-arm-run-pose \
     --robot.port_2=COM3 \
     --robot.id=fencing_arm_01 \
     --pose=cut5_demo \
-    --max_step=6 \
+    --max_step=10 \
     --fps=60
 ```
 
-Here `--fps` is the playback control rate, not a camera setting. `--max_step` still caps how far a motor goal
-may change in one update, so a very high playback speed may be limited by that cap.
+Here `--fps` is the playback control rate, not a camera setting. The default `--max_step=10` caps how far a
+motor goal may change in one update (600°/s at 60 fps). This is a command-step limit, not a motor current or
+torque limit.
 
 ### Run a movement and graph motor telemetry
 
@@ -349,7 +350,7 @@ uv run lerobot-fencing-arm-run-telemetry \
     --robot.port_2=COM3 \
     --robot.id=fencing_arm_01 \
     --pose=cut5_demo \
-    --max_step=6 \
+    --max_step=10 \
     --fps=60 \
     --telemetry_fps=5
 ```
@@ -361,7 +362,10 @@ current, torque/load estimate, velocity, and temperature versus time. It also pr
 torque/load, velocity, and temperature versus angular position. Every graph contains all five motors with a
 different colored line and legend.
 
-Feetech exposes load feedback rather than a calibrated shaft-torque measurement, so the torque graph is
+With `--diagnostic=true`, the runner also prints the selected motors' `Max_Torque_Limit`,
+`Protection_Current`, and runtime `Torque_Limit` register values before motion. These are raw,
+motor/firmware-specific values; consult the exact motor manual before changing them. Feetech exposes load
+feedback rather than a calibrated shaft-torque measurement, so the torque graph is
 labeled `Torque/load estimate (%)`. Current and velocity are retained in raw controller units until a verified
 conversion for each exact motor model is configured. Do not treat those graphs as calibrated SI measurements.
 

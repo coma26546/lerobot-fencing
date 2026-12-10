@@ -267,7 +267,7 @@ class FencingArm(SOFollower):
             f"(largest remaining error: {remaining_error:.2f})"
         )
 
-    def play_recording(self, name: str, fps: float = 60.0, max_step: float = 6.0) -> None:
+    def play_recording(self, name: str, fps: float = 60.0, max_step: float = 10.0) -> None:
         """Replay a trimmed, time-scaled demonstration using interpolated position commands."""
         if fps <= 0 or max_step <= 0:
             raise ValueError("fps and max_step must be greater than zero")

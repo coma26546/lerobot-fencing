@@ -171,7 +171,7 @@ class RunPoseConfig:
     standby_max_step: float = 7.50
     standby_fps: float = 30.0
     standby_tolerance: float = 2.0
-    max_step: float = 6.0
+    max_step: float = 10.0
     fps: float = 30.0
     timeout_s: float = 120.0
     keyframe_tolerance: float = 2.0
@@ -228,6 +228,8 @@ def _run_pose(
 
     arm.connect_passive()
     try:
+        if config.diagnostic and telemetry is not None:
+            telemetry.print_motor_protection(arm.bus)
         if config.confirm_each_move:
             input(
                 f"Workspace clear? Press ENTER to move to standby pose {config.standby_pose!r}, "

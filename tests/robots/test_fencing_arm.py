@@ -208,3 +208,30 @@ def test_play_recording_samples_feedback_when_telemetry_is_due():
         arm.play_recording("cut5", fps=10)
 
     assert arm.get_observation.call_count == 3
+
+
+def test_play_recording_default_step_cap_allows_ten_degree_updates():
+    positions = dict.fromkeys(FENCING_ARM_JOINT_KEYS, 0.0)
+    target = dict.fromkeys(FENCING_ARM_JOINT_KEYS, 10.0)
+    recording = SimpleNamespace(
+        samples=[
+            {"time_s": 0.0, "positions": positions},
+            {"time_s": 0.1, "positions": target},
+        ],
+        trim_start_s=0.0,
+        trim_end_s=0.0,
+        playback_speed=1.0,
+        smoothing_window=1,
+        joint_delays_s={},
+    )
+    arm = FencingArm.__new__(FencingArm)
+    arm.pose_store = MagicMock()
+    arm.pose_store.load_recording.return_value = recording
+    arm.get_observation = MagicMock(return_value=positions)
+    arm.send_action = MagicMock(side_effect=lambda action: action)
+    arm.telemetry_recorder = None
+
+    with patch("lerobot.robots.fencing_arm.fencing_arm.time.sleep"):
+        arm.play_recording("cut5", fps=10)
+
+    assert arm.send_action.call_args_list[-1].args[0]["shoulder_pitch.pos"] == 10.0

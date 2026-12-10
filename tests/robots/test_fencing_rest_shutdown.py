@@ -45,6 +45,27 @@ class RestShutdownTests(unittest.TestCase):
         self.assertEqual(rows[0]["current_raw"], "-4")
         self.assertTrue(all(call.args[1] == "elbow_pitch" for call in bus.sync_read.call_args_list))
 
+    def test_motor_protection_report_reads_raw_registers_for_selected_motor(self):
+        bus = MagicMock()
+        bus.sync_read.side_effect = [
+            {"elbow_pitch": 1000},
+            {"elbow_pitch": 250},
+            {"elbow_pitch": 1000},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            recorder = FencingArmTelemetryRecorder(Path(directory), motor_name="elbow_pitch")
+            with patch("builtins.print") as output:
+                recorder.print_motor_protection(bus)
+            recorder.close()
+
+        self.assertIn("elbow_pitch", " ".join(str(call.args[0]) for call in output.call_args_list))
+        self.assertEqual(
+            [call.args[0] for call in bus.sync_read.call_args_list],
+            ["Max_Torque_Limit", "Protection_Current", "Torque_Limit"],
+        )
+        self.assertTrue(all(call.args[1] == "elbow_pitch" for call in bus.sync_read.call_args_list))
+        self.assertTrue(all(call.kwargs == {"normalize": False} for call in bus.sync_read.call_args_list))
+
     def test_diagnostic_summary_uses_magnitudes_and_reports_missing_samples(self):
         with tempfile.TemporaryDirectory() as directory:
             recorder = FencingArmTelemetryRecorder(Path(directory))
