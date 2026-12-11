@@ -37,7 +37,7 @@ def hardware(monkeypatch):
     robot.arm._smooth_recording_samples.side_effect = FencingArm._smooth_recording_samples
     robot.arm.pose_store.has_recording.return_value = False
     robot.arm.pose_store.has_motion.return_value = False
-    poses = {"enguard": 0, "parry3": 10, "parry4": 20, "cut5": 30}
+    poses = {"enguard": 0, "parry3": 10, "parry4": 20, "cut5": 30, "rest": 0}
     robot.arm.pose_store.load.side_effect = lambda name: {"shoulder_yaw.pos": poses[name]}
     robot.validate_action.side_effect = lambda action: FencingRobot.validate_action(robot, action)
     robot.drive.is_connected = True
@@ -66,7 +66,7 @@ def hardware(monkeypatch):
     return robot, Commands(), clock, encoders, position, actions
 
 
-def test_random_branches_reset_then_await_separate_start(hardware):
+def test_random_slow_and_fast_branches_reset_then_await_separate_start(hardware):
     robot, commands, clock, encoders, position, actions = hardware
     rng = MagicMock()
     rng.random.side_effect = [0.75, 0.25]
@@ -88,14 +88,17 @@ def test_random_branches_reset_then_await_separate_start(hardware):
     session.run()
     assert rng.random.call_count == 2
     assert ready_count == 2
-    assert any("held parry 3" in message for message in prompts)
-    assert any("parry 4 / cut 5" in message for message in prompts)
+    assert any("slow parry 4" in message for message in prompts)
+    assert any("fast parry 4 / return to parry 3" in message for message in prompts)
     assert abs(round(snapshots[1][0]["left"]) - 23) <= 10
     assert abs(round(snapshots[1][0]["right"]) + 47) <= 10
     assert snapshots[1][1]["shoulder_yaw.pos"] == pytest.approx(0)
     first_rep = actions[: snapshots[1][2]]
-    assert max(item[1].get("shoulder_yaw.pos", 0) for item in first_rep) <= 10
-    assert any(item[1].get("shoulder_yaw.pos") == 30 for item in actions)
+    assert max(item[1].get("shoulder_yaw.pos", 0) for item in first_rep) == 20
+    assert not any(item[1].get("shoulder_yaw.pos") == 30 for item in actions)
+    second_rep = actions[snapshots[1][2] :]
+    assert any(item[1].get("shoulder_yaw.pos") == 20 for item in second_rep)
+    assert second_rep[-1][1]["shoulder_yaw.pos"] == pytest.approx(10)
     assert any(
         item[1]["base.left_speed"] < 0 and 0 < item[1].get("shoulder_yaw.pos", 0) < 10 for item in first_rep
     )
@@ -229,9 +232,21 @@ def test_full_preflight_rejects_missing_move_and_short_window(hardware):
     with pytest.raises(ValueError, match="exchange_window_s"):
         session.prepare()
     robot.send_action.assert_not_called()
-    robot.arm.pose_store.load.side_effect = ValueError("missing cut5")
-    with pytest.raises(ValueError, match="missing cut5"):
+    robot.arm.pose_store.load.side_effect = ValueError("missing parry4")
+    with pytest.raises(ValueError, match="missing parry4"):
         ParryDrillSession(robot, ParryDrill(), commands).prepare()
+
+
+def test_preflight_sets_slow_parry_to_three_times_fast_timing(hardware):
+    robot, commands, *_ = hardware
+    session = ParryDrillSession(robot, ParryDrill(), commands)
+    session.prepare()
+    assert session.moves["slow_parry4"].duration_s == pytest.approx(
+        3 * session.moves["fast_parry4"].duration_s
+    )
+    assert session.moves["fast_return_parry3"].duration_s == pytest.approx(
+        session.moves["fast_parry4"].duration_s
+    )
 
 
 def test_preflight_rejects_invalid_saved_recording_timing(hardware):
@@ -300,7 +315,8 @@ def test_keyframe_motion_and_joint_timing(hardware):
     "kwargs",
     [
         {"retreat_speed": 501},
-        {"riposte_probability": -1},
+        {"fast_parry_probability": -1},
+        {"slow_parry4_scale": 1},
         {"return_timeout_s": 0},
         {"hz": 1},
         {"exchange_window_s": float("inf")},
@@ -320,7 +336,7 @@ def test_example_and_cli_dry_run(hardware, tmp_path, monkeypatch, capsys):
 
     robot, *_ = hardware
     data = json.loads(Path("examples/fencing_robot/retreat_parry3.json").read_text())
-    assert draccus.decode(ParryDrill, data).riposte_probability == 0.5
+    assert draccus.decode(ParryDrill, data).fast_parry_probability == 0.5
     path = tmp_path / "drill.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     monkeypatch.setattr("lerobot.scripts.lerobot_fencing_session.FencingRobot", lambda config: robot)

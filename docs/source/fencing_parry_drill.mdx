@@ -1,4 +1,4 @@
-# Retreat, parry 3, and optional parry 4 / cut 5
+# Retreat, parry 3, and slow-or-fast parry 4
 
 This session uses the combined [FencingRobot](./fencing_robot). Each repetition:
 
@@ -8,10 +8,10 @@ This session uses the combined [FencingRobot](./fencing_robot). Each repetition:
    move, opening the 4 line. The example uses 1998 counts per wheel, based on
    753.2 counts per output revolution and 120 mm wheels.
 4. Waits the configured attack delay, then starts a fixed exchange window.
-5. Uses a hidden, independent 50/50 choice: hold parry 3 without another arm
-   action, or take `parry4` and riposte with `cut5`.
-6. Leaves the remainder of the exchange window for the fencer to finish. In the
-   riposte branch, the fencer counterparries 5 and ripostes.
+5. Uses a hidden, independent 50/50 choice: take `parry4` slowly and hold it,
+   or take `parry4` quickly and return quickly to `parry3`.
+6. Leaves the remainder of the exchange window for the fencer to finish. The
+   fast branch returns to parry 3 to invite a cut that can be feinted.
 7. Stops the wheels and prompts for reset or end.
 
 There is no hit sensor in this version. A hit does not trigger an early stop or
@@ -39,7 +39,7 @@ not a physical emergency stop.
 ## Drill configuration
 
 Edit `examples/fencing_robot/retreat_parry3.json`. Move names use your existing
-saved moves: `enguard`, `parry3`, `parry4`, and `cut5`. Change the names if your
+saved moves: `enguard`, `parry3`, and `parry4`. Change the names if your
 saved moves use other names. Names may refer to a recorded demonstration, a
 keyframe motion, or a single pose. Lookup priority matches the arm console:
 recording, keyframe motion, then pose. No calibration or recording is performed
@@ -68,8 +68,8 @@ Wheel movement and drill timing live in this drill file:
 | `retreat_stall_timeout_s` | Maximum time without encoder progress, initially 2 s |
 | `attack_delay_s` | Delay after retreat/parry 3 completes before the robot's response, initially 0.5 s |
 | `exchange_window_s` | Fixed duration covering the response and fencer's finish, initially 10 s; increase for longer saved recordings |
-| `riposte_pause_s` | Pause between parry 4 and cut 5, initially 0.1 s |
-| `riposte_probability` | 0.5 for independent 50/50 choices |
+| `slow_parry4_scale` | Slow parry-4 duration relative to the saved parry-4 timing, initially 3.0 |
+| `fast_parry_probability` | Probability of the fast parry-4 / return-to-parry-3 branch, initially 0.5 |
 | `hz` | Shared command loop rate, initially 40 Hz |
 | `arm_max_step` | Maximum joint target change per tick in the configured arm coordinates |
 | `arm_tolerance` | Feedback tolerance used to confirm an arm move has completed |
@@ -85,17 +85,20 @@ it reaches it. Both wheels must finish and the arm must reach parry 3 before the
 attack delay and response begin. A stalled wheel or wrong encoder direction
 aborts the repetition. In timed mode, wheels stop when the retreat duration
 expires even if the arm is still finishing parry 3.
-During parry 4 and cut 5 the base is stationary. Arm and wheel
+The saved parry-4 timing is the fast baseline. Slow parry 4 takes three times
+that duration by default. The fast return to parry 3 uses the same duration as
+the fast parry 4. Both branches hold their final pose for the rest of the
+exchange window. The base is stationary during both responses. Arm and wheel
 commands share one loop during the retreat; no blocking arm playback routine
 runs alongside a wheel timer. The configured maximum arm step also applies
 to recorded moves. If it makes a move too slow, allow more time rather than
 assuming the recorded timing can always be achieved.
 
 Preflight resolves and validates every move before connecting hardware. The
-exchange window must accommodate the stored parry 4 and cut 5 durations, the
-pause, and both settling allowances. If your recordings are longer, increase
-`exchange_window_s` or deliberately adjust move durations. Physical motion is
-checked while running: an arm that fails to reach its target aborts the session.
+exchange window must accommodate the selected parry movement(s) and settling
+allowances. If your recordings are longer, increase `exchange_window_s` or
+deliberately adjust move durations. Physical motion is checked while running:
+an arm that fails to reach its target aborts the session.
 
 ## Run on the Pi
 

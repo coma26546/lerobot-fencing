@@ -8,7 +8,7 @@ import threading
 import time
 from bisect import bisect_right
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 
 from .fencing_robot import FencingRobot
@@ -67,7 +67,6 @@ class ParryDrill:
     standby: MoveSettings = field(default_factory=lambda: MoveSettings("enguard"))
     parry3: MoveSettings = field(default_factory=lambda: MoveSettings("parry3"))
     parry4: MoveSettings = field(default_factory=lambda: MoveSettings("parry4"))
-    cut5: MoveSettings = field(default_factory=lambda: MoveSettings("cut5"))
     retreat_speed: int = 100
     retreat_duration_s: float = 1.0
     retreat_distance_counts: int | None = None
@@ -75,8 +74,8 @@ class ParryDrill:
     retreat_stall_timeout_s: float = 2.0
     attack_delay_s: float = 0.5
     exchange_window_s: float = 4.0
-    riposte_pause_s: float = 0.1
-    riposte_probability: float = 0.5
+    slow_parry4_scale: float = 3.0
+    fast_parry_probability: float = 0.5
     hz: float = 40.0
     pose_transition_s: float = 0.5
     arm_max_step: float = 6.0
@@ -104,12 +103,12 @@ class ParryDrill:
             value = getattr(self, name)
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be finite and positive")
-        for name in ("attack_delay_s", "riposte_pause_s"):
-            value = getattr(self, name)
-            if not math.isfinite(value) or value < 0:
-                raise ValueError(f"{name} must be finite and nonnegative")
-        if not math.isfinite(self.riposte_probability) or not 0 <= self.riposte_probability <= 1:
-            raise ValueError("riposte_probability must be between zero and one")
+        if not math.isfinite(self.attack_delay_s) or self.attack_delay_s < 0:
+            raise ValueError("attack_delay_s must be finite and nonnegative")
+        if not math.isfinite(self.slow_parry4_scale) or self.slow_parry4_scale <= 1:
+            raise ValueError("slow_parry4_scale must be finite and greater than one")
+        if not math.isfinite(self.fast_parry_probability) or not 0 <= self.fast_parry_probability <= 1:
+            raise ValueError("fast_parry_probability must be between zero and one")
         if (
             not math.isfinite(self.hz)
             or not 10 <= self.hz <= 100
@@ -123,7 +122,7 @@ class ParryDrill:
         for name in ("return_tolerance_counts", "max_return_counts"):
             if type(getattr(self, name)) is not int or getattr(self, name) <= 0:
                 raise ValueError(f"{name} must be a positive integer")
-        for move in (self.standby, self.parry3, self.parry4, self.cut5):
+        for move in (self.standby, self.parry3, self.parry4):
             if move.duration_s is not None and (not math.isfinite(move.duration_s) or move.duration_s <= 0):
                 raise ValueError("Move duration_s must be finite and positive")
         if self.retreat_distance_counts is not None and (
@@ -221,21 +220,31 @@ class ParryDrillSession:
         self.drill.validate(self.robot)
         self.moves = {
             name: prepare_move(self.robot, getattr(self.drill, name), self.drill.pose_transition_s)
-            for name in ("standby", "parry3", "parry4", "cut5")
+            for name in ("standby", "parry3", "parry4")
         }
+        fast_duration = self.moves["parry4"].duration_s
+        self.moves["fast_parry4"] = self.moves["parry4"]
+        self.moves["slow_parry4"] = prepare_move(
+            self.robot,
+            replace(self.drill.parry4, duration_s=fast_duration * self.drill.slow_parry4_scale),
+            self.drill.pose_transition_s,
+        )
+        self.moves["fast_return_parry3"] = prepare_move(
+            self.robot,
+            replace(self.drill.parry3, duration_s=fast_duration),
+            self.drill.pose_transition_s,
+        )
         for name, move in self.moves.items():
             if not math.isfinite(move.duration_s) or move.duration_s <= 0:
                 raise ValueError(f"Saved move {name} has an invalid duration")
-        # Reserve settling time for both moves so an overlong riposte is rejected before connecting.
-        riposte_duration = (
-            self.moves["parry4"].duration_s
-            + self.moves["cut5"].duration_s
-            + self.drill.riposte_pause_s
-            + 2 * self.drill.arm_settle_timeout_s
+        slow_duration = self.moves["slow_parry4"].duration_s + self.drill.arm_settle_timeout_s
+        fast_duration += (
+            self.moves["fast_return_parry3"].duration_s + 2 * self.drill.arm_settle_timeout_s
         )
-        if riposte_duration > self.drill.exchange_window_s:
+        if max(slow_duration, fast_duration) > self.drill.exchange_window_s:
             raise ValueError(
-                "exchange_window_s must accommodate parry4, cut5, pause and both arm settling limits"
+                "exchange_window_s must accommodate the slow parry4 and fast parry4/return "
+                "with arm settling limits"
             )
 
     def _abort_if_requested(self) -> None:
@@ -400,18 +409,19 @@ class ParryDrillSession:
                     self._move("standby")
                     ready = True
                 rep += 1
-                riposte = self.rng.random() < self.drill.riposte_probability
+                fast_parry = self.rng.random() < self.drill.fast_parry_probability
                 self.announce(f"Rep {rep}: retreat and parry 3. Attack the open 4 line.")
                 self._move("parry3", retreat=True)
                 self._hold_until(time.monotonic() + self.drill.attack_delay_s)
                 exchange_end = time.monotonic() + self.drill.exchange_window_s
-                if riposte:
-                    self._move("parry4", deadline=exchange_end)
-                    self._hold_until(min(exchange_end, time.monotonic() + self.drill.riposte_pause_s))
-                    self._move("cut5", deadline=exchange_end)
-                # No motion on the hold branch. Both branches leave time for the fencer's finish.
+                if fast_parry:
+                    self._move("fast_parry4", deadline=exchange_end)
+                    self._move("fast_return_parry3", deadline=exchange_end)
+                else:
+                    self._move("slow_parry4", deadline=exchange_end)
                 self._hold_until(exchange_end)
-                self.announce(f"Rep {rep} complete ({'parry 4 / cut 5' if riposte else 'held parry 3'}).")
+                outcome = "fast parry 4 / return to parry 3" if fast_parry else "slow parry 4"
+                self.announce(f"Rep {rep} complete ({outcome}).")
                 self._wait("r + Enter returns to the start; q + Enter ends the session.", {"r", "reset"})
                 self._return_home()
                 self.announce(
