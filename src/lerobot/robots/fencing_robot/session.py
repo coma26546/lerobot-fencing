@@ -67,6 +67,7 @@ class ParryDrill:
     standby: MoveSettings = field(default_factory=lambda: MoveSettings("enguard"))
     parry3: MoveSettings = field(default_factory=lambda: MoveSettings("parry3"))
     parry4: MoveSettings = field(default_factory=lambda: MoveSettings("parry4"))
+    move_base: bool = True
     retreat_speed: int = 100
     retreat_duration_s: float = 1.0
     retreat_distance_counts: int | None = None
@@ -88,6 +89,8 @@ class ParryDrill:
     max_return_counts: int = 10000
 
     def validate(self, robot: FencingRobot) -> None:
+        if type(self.move_base) is not bool:
+            raise ValueError("move_base must be a boolean")
         for name in (
             "retreat_duration_s",
             "retreat_timeout_s",
@@ -351,6 +354,8 @@ class ParryDrillSession:
 
     def _return_home(self) -> None:
         self._move("standby")
+        if not self.drill.move_base:
+            return
         start = time.monotonic()
         last_progress = dict.fromkeys(("left", "right"), start)
         best = dict.fromkeys(("left", "right"), math.inf)
@@ -391,7 +396,7 @@ class ParryDrillSession:
         try:
             if not self.moves:
                 self.prepare()
-            self.home = dict(self.robot.drive.get_encoders())
+            self.home = dict(self.robot.drive.get_encoders()) if self.drill.move_base else None
             rep = 0
             ready = False
             while True:
@@ -410,8 +415,9 @@ class ParryDrillSession:
                     ready = True
                 rep += 1
                 fast_parry = self.rng.random() < self.drill.fast_parry_probability
-                self.announce(f"Rep {rep}: retreat and parry 3. Attack the open 4 line.")
-                self._move("parry3", retreat=True)
+                setup = "retreat and parry 3" if self.drill.move_base else "parry 3"
+                self.announce(f"Rep {rep}: {setup}. Attack the open 4 line.")
+                self._move("parry3", retreat=self.drill.move_base)
                 self._hold_until(time.monotonic() + self.drill.attack_delay_s)
                 exchange_end = time.monotonic() + self.drill.exchange_window_s
                 if fast_parry:
@@ -424,9 +430,12 @@ class ParryDrillSession:
                 self.announce(f"Rep {rep} complete ({outcome}).")
                 self._wait("r + Enter returns to the start; q + Enter ends the session.", {"r", "reset"})
                 self._return_home()
-                self.announce(
-                    "Returned to the starting wheel encoder counts and standby move. Awaiting start."
-                )
+                if self.drill.move_base:
+                    self.announce(
+                        "Returned to the starting wheel encoder counts and standby move. Awaiting start."
+                    )
+                else:
+                    self.announce("Returned to standby. Awaiting start.")
         except EndSessionError:
             self.announce("Drill session ended.")
         except BaseException:

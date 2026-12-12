@@ -2,6 +2,7 @@
   "standby": {"name": "enguard"},
   "parry3": {"name": "parry3"},
   "parry4": {"name": "parry4"},
+  "move_base": true,
   "retreat_speed": 400,
   "retreat_distance_counts": 1998,
   "retreat_timeout_s": 30.0,

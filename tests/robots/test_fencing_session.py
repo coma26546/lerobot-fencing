@@ -121,6 +121,29 @@ def test_q_ends_without_returning_home(hardware):
     assert not any(action["base.left_speed"] > 0 for _, action in actions)
 
 
+def test_stationary_feint_cut_drill_never_moves_wheels(hardware):
+    robot, commands, _, _, position, actions = hardware
+    ready_count = 0
+
+    def announce(message):
+        nonlocal ready_count
+        if message.startswith("Ready:"):
+            ready_count += 1
+            commands.pending.append("s" if ready_count == 1 else "q")
+        elif message.startswith("r +"):
+            commands.pending.append("r")
+
+    ParryDrillSession(robot, ParryDrill(move_base=False), commands, announce=announce).run()
+
+    robot.drive.get_encoders.assert_not_called()
+    assert actions
+    assert all(
+        action["base.left_speed"] == action["base.right_speed"] == 0
+        for _, action in actions
+    )
+    assert position["shoulder_yaw.pos"] == pytest.approx(0)
+
+
 def test_enguard_command_moves_to_standby_without_starting_a_rep(hardware):
     robot, commands, _, _, _, actions = hardware
     ready_prompts = 0
@@ -329,21 +352,30 @@ def test_invalid_parameters(hardware, kwargs):
         ParryDrill(**kwargs).validate(robot)
 
 
-def test_example_and_cli_dry_run(hardware, tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize(
+    ("session_file", "expected_move_base"),
+    [
+        ("retreat_parry3_session.json", True),
+        ("feint_cut_drill_session.json", False),
+    ],
+)
+def test_example_and_cli_dry_run(hardware, monkeypatch, capsys, session_file, expected_move_base):
     from pathlib import Path
 
     from lerobot.scripts.lerobot_fencing_session import FencingSessionConfig, run
 
     robot, *_ = hardware
-    data = json.loads(Path("examples/fencing_robot/retreat_parry3.json").read_text())
-    assert draccus.decode(ParryDrill, data).fast_parry_probability == 0.5
-    path = tmp_path / "drill.json"
-    path.write_text(json.dumps(data), encoding="utf-8")
+    session_data = json.loads(Path(f"examples/fencing_robot/{session_file}").read_text())
+    drill_path = Path(session_data["drill"])
+    data = json.loads(drill_path.read_text())
+    decoded = draccus.decode(ParryDrill, data)
+    assert decoded.fast_parry_probability == 0.5
+    assert decoded.move_base is expected_move_base
     monkeypatch.setattr("lerobot.scripts.lerobot_fencing_session.FencingRobot", lambda config: robot)
     monkeypatch.setattr(
         "lerobot.scripts.lerobot_fencing_session.KeyboardCommands", lambda: pytest.fail("keyboard started")
     )
-    run(FencingSessionConfig(robot=robot.config, drill=path, dry_run=True))
+    run(FencingSessionConfig(robot=robot.config, drill=drill_path, dry_run=True))
     assert "validated" in capsys.readouterr().out
     robot.connect.assert_not_called()
     robot.send_action.assert_not_called()

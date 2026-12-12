@@ -68,6 +68,7 @@ Wheel movement and drill timing live in this drill file:
 | `retreat_stall_timeout_s` | Maximum time without encoder progress, initially 2 s |
 | `attack_delay_s` | Delay after retreat/parry 3 completes before the robot's response, initially 0.5 s |
 | `exchange_window_s` | Fixed duration covering the response and fencer's finish, initially 10 s; increase for longer saved recordings |
+| `move_base` | `true` moves and returns the wheels; `false` keeps the wheels stopped and skips encoder-based retreat/reset |
 | `slow_parry4_scale` | Slow parry-4 duration relative to the saved parry-4 timing, initially 3.0 |
 | `fast_parry_probability` | Probability of the fast parry-4 / return-to-parry-3 branch, initially 0.5 |
 | `hz` | Shared command loop rate, initially 40 Hz |
@@ -99,6 +100,27 @@ exchange window must accommodate the selected parry movement(s) and settling
 allowances. If your recordings are longer, increase `exchange_window_s` or
 deliberately adjust move durations. Physical motion is checked while running:
 an arm that fails to reach its target aborts the session.
+
+## Stationary feint-cut variant
+
+The separate `feint_cut_drill` configuration keeps the same slow-or-fast parry
+sequence but leaves the wheels stopped. It moves only the arm to parry 3 at the
+start of a rep, then performs the selected parry-4 response. Reset moves the
+arm back to `enguard` without encoder reads or wheel movement.
+
+On the Pi 5, use the stationary session config:
+
+```bash
+uv run --extra feetech --extra roboclaw lerobot-fencing-robot-session \
+  --config_path=examples/fencing_robot/feint_cut_drill_session.json \
+  --robot.arm.id=fencing_arm_01 \
+  --dry_run=true
+```
+
+For the remote-button test, keep the same remote options and client command;
+change only `--config_path` to
+`examples/fencing_robot/feint_cut_drill_session.json`. The original
+`retreat_parry3_session.json` continues to run the wheel-moving version.
 
 ## Run on the Pi
 

@@ -52,6 +52,10 @@ uv run --extra feetech --extra roboclaw lerobot-fencing-robot-session \
   --remote_token="PASTE_THE_SHARED_TOKEN_HERE"
 ```
 
+For the stationary `feint_cut_drill` variant, use
+`--config_path=examples/fencing_robot/feint_cut_drill_session.json` instead.
+The remote Pi client command and button behavior are unchanged.
+
 On the Pi Zero, use the same token and the Pi 5's private Wi-Fi address:
 
 ```bash
