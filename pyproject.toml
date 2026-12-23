@@ -266,6 +266,7 @@ lerobot-fencing-arm-record-pose="lerobot.scripts.lerobot_fencing_arm_poses:recor
 lerobot-fencing-arm-record-motion="lerobot.scripts.lerobot_fencing_arm_poses:record_motion_main"
 lerobot-fencing-arm-run-pose="lerobot.scripts.lerobot_fencing_arm_poses:run_pose_main"
 lerobot-fencing-arm-run-telemetry="lerobot.scripts.lerobot_fencing_arm_poses:run_pose_telemetry_main"
+lerobot-fencing-arm-contact-test="lerobot.scripts.lerobot_fencing_arm_contact_test:main"
 lerobot-fencing-arm-enguard-check="lerobot.scripts.lerobot_fencing_arm_poses:enguard_check_main"
 lerobot-fencing-arm-console="lerobot.scripts.lerobot_fencing_arm_poses:move_console_main"
 lerobot-imgtransform-viz="lerobot.scripts.lerobot_imgtransform_viz:main"

@@ -369,6 +369,35 @@ After standby, the arm moves directly to the saved parry position before playing
 The base stores a snapshot in `start_positions` and both variants inherit it. Later edits to
 the original parry or cuts do not update the snapshot or offsets.
 
+### Compare blade contacts while holding a parry
+
+Run one labeled session per contact strength. Keep the pose, blade, contact point and
+direction consistent. Use the same command with `"soft hit"`, `"medium hit"` and `"hard hit"`.
+
+```bash
+uv run lerobot-fencing-arm-contact-test \
+    --robot.port_1=/dev/ttyACM2 \
+    --robot.port_2=/dev/ttyACM1 \
+    --robot.id=fencing_arm_01 \
+    --pose=parry4 --name="soft hit"
+```
+
+The arm moves directly to the saved endpoint after confirmation. Leave the blade untouched
+during settling and the four-second baseline. Make one contact per numbered cue, then
+release the blade. The defaults are five trials of three seconds each. Change them with
+`--trials`, `--trial_s` and `--baseline_s`. After the last trial, clear the workspace
+and confirm before the arm lowers to its taught `rest` pose. No contact triggers motion.
+
+Each timestamped folder under `outputs/fencing_arm_contacts` contains `telemetry.csv`,
+SVG plots and `summary.txt`. The summary lists each signal's quiet median and largest
+absolute deviation from that median during baseline and each trial. Candidate timestamps
+mark the frame with the most signals exceeding their own quiet peaks in each trial.
+Noise can produce candidates and short impacts can fall between samples. Check the measured
+rate and longest gap. The requested `--sample_fps=100` is an upper bound.
+
+The name labels the observations only. Compare the quiet and soft peaks with the range of
+medium and hard peaks before choosing a threshold. These readings do not measure force in newtons.
+
 ### Run a movement and graph motor telemetry
 
 Use the telemetry runner for either a keyframe motion or a hand-recorded motion:
