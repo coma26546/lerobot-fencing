@@ -85,6 +85,7 @@ class RestShutdownTests(unittest.TestCase):
     def setUp(self):
         self.arm = MagicMock()
         self.arm.pose_store.has_recording.return_value = True
+        self.arm.pose_store.load_recording.return_value.start_positions = None
         self.config = scripts.RunPoseConfig(
             robot=scripts.FencingArmConfig(port_1="bus1", port_2="bus2", id="test"),
             pose="cut5",

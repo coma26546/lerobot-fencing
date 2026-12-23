@@ -198,6 +198,8 @@ class FencingArm(SOFollower):
         duration_s: float | None = None,
         easing: str = "smoothstep",
         joint_timing: dict[str, dict[str, float]] | None = None,
+        *,
+        target: dict[str, float] | None = None,
     ) -> dict[str, float]:
         """Move smoothly from the current position to a recorded pose."""
         if max_step <= 0:
@@ -214,7 +216,8 @@ class FencingArm(SOFollower):
             raise ValueError(f"easing must be one of {MOTION_EASINGS}")
         joint_timing = joint_timing or {}
 
-        target = self.pose_store.load(name)
+        if target is None:
+            target = self.pose_store.load(name)
         deadline = time.monotonic() + timeout_s
         observation = self.get_observation()
         start = {key: float(observation[key]) for key in FENCING_ARM_JOINT_KEYS}
@@ -278,6 +281,30 @@ class FencingArm(SOFollower):
             f"(largest remaining error: {remaining_error:.2f})"
         )
 
+    @staticmethod
+    def _sample_joint(samples: list[dict], sample_times: list[float], key: str, source_time: float) -> float:
+        right = min(len(samples) - 1, bisect_right(sample_times, source_time))
+        left = max(0, right - 1)
+        left_sample = samples[left]
+        right_sample = samples[right]
+        span = right_sample["time_s"] - left_sample["time_s"]
+        fraction = 0.0 if span == 0 else (source_time - left_sample["time_s"]) / span
+        return left_sample["positions"][key] + (
+            right_sample["positions"][key] - left_sample["positions"][key]
+        ) * fraction
+
+    def motion_endpoint(self, name: str) -> dict[str, float]:
+        """Resolve the final commanded pose without executing the preceding move."""
+        if self.pose_store.has_recording(name):
+            recording = self.pose_store.load_recording(name)
+            samples = self._smooth_recording_samples(recording.samples, recording.smoothing_window)
+            times = [sample["time_s"] for sample in samples]
+            end = times[-1] - recording.trim_end_s
+            return {key: self._sample_joint(samples, times, key, end) for key in FENCING_ARM_JOINT_KEYS}
+        if self.pose_store.has_motion(name):
+            name = self.pose_store.load_motion(name)[-1].pose
+        return self.pose_store.load(name)
+
     def play_recording(self, name: str, fps: float = 60.0, max_step: float = 10.0) -> None:
         """Replay a trimmed, time-scaled demonstration using interpolated position commands."""
         if fps <= 0 or max_step <= 0:
@@ -309,15 +336,7 @@ class FencingArm(SOFollower):
                     start_time,
                     min(end_time, output_source_time - recording.joint_delays_s.get(key, 0.0)),
                 )
-                right = min(len(samples) - 1, bisect_right(sample_times, source_time))
-                left = max(0, right - 1)
-                left_sample = samples[left]
-                right_sample = samples[right]
-                span = right_sample["time_s"] - left_sample["time_s"]
-                fraction = 0.0 if span == 0 else (source_time - left_sample["time_s"]) / span
-                target[key] = left_sample["positions"][key] + (
-                    right_sample["positions"][key] - left_sample["positions"][key]
-                ) * fraction
+                target[key] = self._sample_joint(samples, sample_times, key, source_time)
             action = {
                 key: previous[key] + max(-max_step, min(max_step, target[key] - previous[key]))
                 for key in FENCING_ARM_JOINT_KEYS

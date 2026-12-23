@@ -41,6 +41,7 @@ class RecordedMotion:
     smoothing_window: int
     joint_delays_s: dict[str, float]
     samples: list[dict]
+    start_positions: dict[str, float] | None = None
 
 
 class FencingArmPoseStore:
@@ -74,7 +75,7 @@ class FencingArmPoseStore:
             raise ValueError(f"Malformed FencingArm recordings in pose file: {self.path}")
         if data.get("coordinate_system") != self.coordinate_system:
             raise ValueError(
-                f"Pose file uses {data.get('coordinate_system')!r}, but the robot uses "
+                f"Pose file uses coordinate system {data.get('coordinate_system')!r}, but the robot uses "
                 f"{self.coordinate_system!r}. Record new poses or restore the matching use_degrees setting."
             )
         stored_ratio = data.get("shoulder_pitch_gear_ratio")
@@ -160,7 +161,15 @@ class FencingArmPoseStore:
     def motion_names(self) -> list[str]:
         return sorted(self._read()["motions"])
 
-    def save_recording(self, name: str, sample_fps: float, samples: list[dict]) -> None:
+    def save_recording(
+        self,
+        name: str,
+        sample_fps: float,
+        samples: list[dict],
+        *,
+        start_positions: dict[str, float] | None = None,
+        variants: dict[str, dict[str, float]] | None = None,
+    ) -> None:
         self._validate_name(name)
         if not math.isfinite(sample_fps) or sample_fps <= 0:
             raise ValueError("sample_fps must be greater than zero")
@@ -177,6 +186,18 @@ class FencingArmPoseStore:
             "joint_delays_s": {},
             "samples": parsed_samples,
         }
+        if start_positions is not None:
+            self._validate_pose(start_positions)
+            data["recordings"][name]["start_positions"] = start_positions
+        for variant, offsets in (variants or {}).items():
+            self._validate_name(variant)
+            self._validate_pose(offsets)
+            if any(variant in data[group] for group in ("poses", "motions", "recordings")):
+                raise ValueError(f"Move {variant!r} already exists")
+            data["recordings"][variant] = {
+                "derived_from": name,
+                "joint_overlays": {key: {"offset_deg": value} for key, value in offsets.items()},
+            }
         self._write(data)
 
     def has_recording(self, name: str) -> bool:
@@ -218,6 +239,9 @@ class FencingArmPoseStore:
         if not isinstance(smoothing_window, int) or smoothing_window < 1 or smoothing_window % 2 == 0:
             raise ValueError(f"Recording {name!r} smoothing_window must be a positive odd integer")
         samples = self._validate_recorded_samples(name, recording.get("samples"))
+        start_positions = recording.get("start_positions")
+        if start_positions is not None:
+            self._validate_pose(start_positions)
         duration = samples[-1]["time_s"]
         if trim_start_s + trim_end_s >= duration:
             raise ValueError(f"Recording {name!r} trims remove the entire recording")
@@ -229,6 +253,7 @@ class FencingArmPoseStore:
             smoothing_window=smoothing_window,
             joint_delays_s=joint_delays_s,
             samples=samples,
+            start_positions=start_positions,
         )
 
     def _load_derived_recording(
@@ -293,6 +318,7 @@ class FencingArmPoseStore:
             smoothing_window=smoothing_window,
             joint_delays_s=joint_delays_s,
             samples=samples,
+            start_positions=base.start_positions,
         )
 
     @staticmethod

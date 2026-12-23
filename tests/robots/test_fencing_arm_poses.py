@@ -162,3 +162,46 @@ def test_pose_file_rejects_coordinate_changes(tmp_path):
 
     with pytest.raises(ValueError, match="coordinate"):
         FencingArmPoseStore(path, "normalized_range_m100_100", 2.0).load("enguard")
+
+@pytest.mark.parametrize("parry", ["parry2", "parry3", "parry4", "parry5"])
+def test_riposte_variants(tmp_path, parry):
+    from unittest.mock import MagicMock
+
+    from lerobot.robots.fencing_arm import FencingArm
+    from lerobot.scripts.lerobot_fencing_arm_poses import (
+        RecordMotionConfig,
+        RunPoseConfig,
+        _play_recording,
+        _riposte_variants,
+    )
+
+    store = FencingArmPoseStore(tmp_path / "arm.json", "motor_degrees", 2.0)
+    arm = MagicMock()
+    arm.pose_store = store
+    arm.motion_endpoint.side_effect = lambda name: FencingArm.motion_endpoint(arm, name)
+    arm._smooth_recording_samples = FencingArm._smooth_recording_samples
+    arm._sample_joint = FencingArm._sample_joint
+    for cut in (3, 4, 5):
+        store.save(f"cut{cut}", _pose(cut))
+    store.save_motion("finish", ["cut3", "cut4"])
+    assert arm.motion_endpoint("finish") == _pose(4)
+    samples = [{"time_s": i, "positions": _pose(i * 2)} for i in range(3)]
+    store.save_recording(parry, 1, samples)
+    data = json.loads(store.path.read_text())
+    data["recordings"][parry].update(trim_end_s=0.5, smoothing_window=3)
+    store.path.write_text(json.dumps(data))
+    start = arm.motion_endpoint(parry)
+    assert start == _pose(2.5)
+    name = f"{parry}_to_cut5"
+    config = RecordMotionConfig(robot=MagicMock(), motion=name, start_from=parry)
+    variants = _riposte_variants(arm, config)
+    demonstration = [{"time_s": 0, "positions": start}, {"time_s": 1, "positions": _pose(5)}]
+    store.save_recording(name, 1, demonstration, start_positions=start, variants=variants)
+    for cut in (3, 4, 5):
+        move = f"{parry}_to_cut{cut}"
+        assert arm.motion_endpoint(move) == _pose(cut)
+        assert store.load_recording(move).samples[0]["positions"] == start
+        _play_recording(arm, move, RunPoseConfig(robot=config.robot, pose=move))
+        assert arm.move_to_pose.call_args.kwargs["target"] == start
+    with pytest.raises(ValueError, match="already exist"):
+        _riposte_variants(arm, config)

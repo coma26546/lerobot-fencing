@@ -340,6 +340,35 @@ Here `--fps` is the playback control rate, not a camera setting. The default `--
 motor goal may change in one update (600°/s at 60 fps). This is a command-step limit, not a motor current or
 torque limit.
 
+### Record ripostes from a parry
+
+Use `--start_from` to move directly to the end of a saved move before hand recording.
+It replaces the recorder's standby pose. The arm skips the preceding trajectory and uses the
+trimmed, smoothed endpoint of a recording, the last keyframe of a motion, or a single pose.
+Keep the direct path clear and support the arm before releasing torque.
+
+For example, demonstrate the riposte from parry 4 to cut 5 and generate the other two destinations.
+First make sure `parry4`, `cut3`, `cut4`, and `cut5` are saved and finish at the intended positions.
+
+```powershell
+uv run lerobot-fencing-arm-record-motion --robot.port_1=COM4 --robot.port_2=COM3 --robot.id=fencing_arm_01 --start_from=parry4 --motion=parry4_to_cut5 --derive_ripostes=true
+```
+
+Repeat once per parry, changing both occurrences of `parry4` to `parry3`, `parry5`, or later
+`parry2`. You can demonstrate any of the three cuts. To record just one move with any valid
+name, omit `--derive_ripostes`. This also lets you re-record the base without replacing edited variants.
+
+The example creates `parry4_to_cut3` and `parry4_to_cut4` under `recordings`. Each uses
+`parry4_to_cut5` as its base. For each joint, the recorder subtracts the cut 5 endpoint from
+the destination cut endpoint. Playback gradually applies that difference using smoothstep.
+These are estimates. Review the generated `joint_overlays` in the pose JSON and test slowly
+with the weapon removed. If a cut includes a recovery, trim it to the strike before deriving.
+
+Enter any of the three names in the move console or use it with `--pose` in the runner.
+After standby, the arm moves directly to the saved parry position before playing the riposte.
+The base stores a snapshot in `start_positions` and both variants inherit it. Later edits to
+the original parry or cuts do not update the snapshot or offsets.
+
 ### Run a movement and graph motor telemetry
 
 Use the telemetry runner for either a keyframe motion or a hand-recorded motion:

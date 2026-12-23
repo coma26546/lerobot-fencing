@@ -91,6 +91,8 @@ def record_pose(config: RecordPoseConfig) -> None:
 class RecordMotionConfig:
     robot: FencingArmConfig
     motion: str
+    start_from: str | None = None
+    derive_ripostes: bool = False
     standby_pose: str = "enguard"
     standby_max_step: float = 7.50
     standby_fps: float = 30.0
@@ -99,32 +101,58 @@ class RecordMotionConfig:
     max_duration_s: float = 60.0
 
 
+def _riposte_variants(arm: FencingArm, config: RecordMotionConfig) -> dict[str, dict[str, float]]:
+    cuts = ("cut3", "cut4", "cut5")
+    prefix = f"{config.start_from}_to_"
+    base = config.motion.removeprefix(prefix)
+    if not config.start_from or config.motion != prefix + base or base not in cuts:
+        raise ValueError("Use --start_from=parry4 --motion=parry4_to_cut5 or equivalent for ripostes")
+    store = arm.pose_store
+    existing = set(store.names() + store.motion_names() + store.recording_names())
+    conflicts = existing.intersection(prefix + cut for cut in cuts)
+    if conflicts:
+        raise ValueError(f"Ripostes already exist: {sorted(conflicts)}. Omit --derive_ripostes to re-record.")
+    endpoints = {cut: arm.motion_endpoint(cut) for cut in cuts}
+    return {
+        prefix + cut: {key: endpoints[cut][key] - endpoints[base][key] for key in FENCING_ARM_JOINT_KEYS}
+        for cut in cuts if cut != base
+    }
+
+
 @draccus.wrap()
 def record_motion(config: RecordMotionConfig) -> None:
-    """Move to en garde, release torque, and record a hand-guided demonstration."""
+    """Move to the requested start, release torque, and record a hand-guided demonstration."""
     init_logging()
     _require_robot_id(config.robot)
     if config.sample_fps <= 0 or config.max_duration_s <= 0:
         raise ValueError("sample_fps and max_duration_s must be greater than zero")
     arm = FencingArm(config.robot)
     arm.pose_store.has_recording(config.motion)
-    arm.pose_store.load(config.standby_pose)
+    variants = _riposte_variants(arm, config) if config.derive_ripostes else {}
+    start_name = config.standby_pose
+    start_positions = None
+    if config.start_from is not None:
+        if config.start_from == config.motion:
+            raise ValueError("Use a different motion name to avoid overwriting the starting move")
+        start_name = config.start_from
+        start_positions = arm.motion_endpoint(start_name)
+    else:
+        arm.pose_store.load(start_name)
     arm.connect_passive()
     try:
-        input(
-            f"Workspace clear? Press ENTER to move to {config.standby_pose!r}, or Ctrl+C to abort."
-        )
+        input(f"Workspace clear? Press ENTER to move directly to {start_name!r}, or Ctrl+C to abort.")
         arm.prepare_for_motion()
         arm.move_to_pose(
-            config.standby_pose,
+            start_name,
+            target=start_positions,
             max_step=config.standby_max_step,
             fps=config.standby_fps,
             timeout_s=config.max_duration_s,
             tolerance=config.standby_tolerance,
         )
         input(
-            "Arm is holding en garde. Support the arm, then press ENTER to release torque and start "
-            "recording."
+            f"Arm is holding {start_name!r}. Support the arm, then press ENTER to release torque "
+            "and start recording."
         )
         arm.bus.disable_torque()
         arm.config.wraparound_protection = False
@@ -154,7 +182,11 @@ def record_motion(config: RecordMotionConfig) -> None:
             )
             next_sample_at += 1 / config.sample_fps
             time.sleep(max(0.0, next_sample_at - time.monotonic()))
-        arm.pose_store.save_recording(config.motion, config.sample_fps, samples)
+        arm.pose_store.save_recording(
+            config.motion, config.sample_fps, samples, start_positions=start_positions, variants=variants
+        )
+        if variants:
+            print(f"Derived {', '.join(variants)}. Review joint_overlays before playback.")
         print(
             f"Saved recording {config.motion!r} with {len(samples)} samples to "
             f"{arm.pose_store.path}"
@@ -184,8 +216,22 @@ class RunPoseConfig:
 
 @draccus.wrap()
 def run_pose(config: RunPoseConfig) -> None:
-    """Move to en garde, wait in standby, then move to a named preset."""
+    """Move to the requested start, wait in standby, then move to a named preset."""
     _run_pose(config)
+
+
+def _play_recording(arm: FencingArm, name: str, config: "RunPoseConfig | MoveConsoleConfig") -> None:
+    recording = arm.pose_store.load_recording(name)
+    if recording.start_positions is not None:
+        arm.move_to_pose(
+            f"{name} start",
+            target=recording.start_positions,
+            max_step=config.standby_max_step,
+            fps=config.standby_fps,
+            timeout_s=config.timeout_s,
+            tolerance=config.standby_tolerance,
+        )
+    arm.play_recording(name, fps=config.fps, max_step=config.max_step)
 
 
 def _run_pose(
@@ -252,7 +298,7 @@ def _run_pose(
                 print(f"Starting {config.pose!r} in {remaining}s...", flush=True)
                 time.sleep(1)
             if is_recording:
-                arm.play_recording(config.pose, fps=config.fps, max_step=config.max_step)
+                _play_recording(arm, config.pose, config)
             for index, keyframe in enumerate(target_keyframes, start=1):
                 print(
                     f"Executing keyframe {index}/{len(target_keyframes)}: {keyframe.pose} "
@@ -436,8 +482,7 @@ MOVE_CONSOLE_SHORTCUTS = {
 
 def _execute_named_move(arm: FencingArm, name: str, config: MoveConsoleConfig) -> None:
     if arm.pose_store.has_recording(name):
-        arm.pose_store.load_recording(name)
-        arm.play_recording(name, fps=config.fps, max_step=config.max_step)
+        _play_recording(arm, name, config)
         return
     if arm.pose_store.has_motion(name):
         keyframes = arm.pose_store.load_motion(name)
