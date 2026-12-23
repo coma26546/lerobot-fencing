@@ -398,6 +398,24 @@ rate and longest gap. The requested `--sample_fps=100` is an upper bound.
 The name labels the observations only. Compare the quiet and soft peaks with the range of
 medium and hard peaks before choosing a threshold. These readings do not measure force in newtons.
 
+### Wait for contact in parry 4
+
+```bash
+uv run lerobot-fencing-arm-parry-test \
+    --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 \
+    --robot.id=fencing_arm_01
+```
+
+This single trial requires a saved `rest`, `parry4` and a recording named `parry4_to_cut5`.
+Confirm the direct move to the parry endpoint. Keep the blade untouched until `ARMED`.
+After two seconds of settling and four seconds of baseline sampling, the arm holds
+indefinitely. The first shoulder yaw current reading at least `--threshold=50` raw units
+away from the baseline median ends detection. This provisional threshold can register
+disturbances unrelated to contact. Ctrl+C during detection skips playback.
+
+The arm holds after detection. Clear the area and type `replay` to play the riposte once,
+or press Enter to skip it. Confirm separately to lower to rest.
+
 ### Run a movement and graph motor telemetry
 
 Use the telemetry runner for either a keyframe motion or a hand-recorded motion:
