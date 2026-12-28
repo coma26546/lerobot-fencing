@@ -6,7 +6,6 @@ import random
 import sys
 import threading
 import time
-from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Protocol
@@ -162,13 +161,7 @@ def prepare_move(robot: FencingRobot, settings: MoveSettings, default_duration: 
             result = {}
             for key in samples[0]["positions"]:
                 stamp = max(begin, min(end, begin + progress * span - recording.joint_delays_s.get(key, 0)))
-                right = min(len(times) - 1, bisect_right(times, stamp))
-                left = max(0, right - 1)
-                fraction = (
-                    0 if times[right] == times[left] else (stamp - times[left]) / (times[right] - times[left])
-                )
-                a, b = samples[left]["positions"][key], samples[right]["positions"][key]
-                result[key] = a + (b - a) * fraction
+                result[key] = recording.sample_joint(samples, times, key, stamp)
             return result
 
         return PreparedMove(duration, sample_recording)

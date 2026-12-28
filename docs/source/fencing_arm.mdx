@@ -340,6 +340,32 @@ Here `--fps` is the playback control rate, not a camera setting. The default `--
 motor goal may change in one update (600°/s at 60 fps). This is a command-step limit, not a motor current or
 torque limit.
 
+### Finish a recording at a specific joint angle
+
+For a recording in motor degrees, add this field alongside `joint_delays_s` in each cut you
+want to adjust. Include a comma after the outer closing brace if `samples` follows it.
+
+```json
+"joint_targets": {
+  "elbow_roll.pos": {
+    "target_deg": 90.0,
+    "start_fraction": 0.40,
+    "end_fraction": 0.85,
+    "easing": "smoothstep"
+  }
+}
+```
+
+Motor 4 follows its smoothed recording through 40% of the trimmed motion, blends toward
+90° until 85%, then holds that target. Fractions use the joint's own timeline after any
+joint delay. The default interval is 0 to 1. Supported easing options are `linear`,
+`smoothstep` (default) and `smootherstep`. A derived recording inherits targets and can
+replace an individual joint's settings. Targets apply after overlays and smoothing.
+
+The original samples stay intact. The arm runner, console, saved endpoint lookup and drill
+sessions use the same target calculation. Step limits and motor tracking can delay or
+prevent the arm from reaching a requested angle. Check the actual position with telemetry.
+
 ### Record ripostes from a parry
 
 Use `--start_from` to move directly to the end of a saved move before hand recording.

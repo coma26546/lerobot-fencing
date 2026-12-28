@@ -9,7 +9,6 @@
 import logging
 import math
 import time
-from bisect import bisect_right
 
 from lerobot.cameras.utils import make_cameras_from_configs
 from lerobot.motors import Motor, MotorCalibration, MotorNormMode
@@ -281,18 +280,6 @@ class FencingArm(SOFollower):
             f"(largest remaining error: {remaining_error:.2f})"
         )
 
-    @staticmethod
-    def _sample_joint(samples: list[dict], sample_times: list[float], key: str, source_time: float) -> float:
-        right = min(len(samples) - 1, bisect_right(sample_times, source_time))
-        left = max(0, right - 1)
-        left_sample = samples[left]
-        right_sample = samples[right]
-        span = right_sample["time_s"] - left_sample["time_s"]
-        fraction = 0.0 if span == 0 else (source_time - left_sample["time_s"]) / span
-        return left_sample["positions"][key] + (
-            right_sample["positions"][key] - left_sample["positions"][key]
-        ) * fraction
-
     def motion_endpoint(self, name: str) -> dict[str, float]:
         """Resolve the final commanded pose without executing the preceding move."""
         if self.pose_store.has_recording(name):
@@ -300,7 +287,7 @@ class FencingArm(SOFollower):
             samples = self._smooth_recording_samples(recording.samples, recording.smoothing_window)
             times = [sample["time_s"] for sample in samples]
             end = times[-1] - recording.trim_end_s
-            return {key: self._sample_joint(samples, times, key, end) for key in FENCING_ARM_JOINT_KEYS}
+            return {key: recording.sample_joint(samples, times, key, end) for key in FENCING_ARM_JOINT_KEYS}
         if self.pose_store.has_motion(name):
             name = self.pose_store.load_motion(name)[-1].pose
         return self.pose_store.load(name)
@@ -336,7 +323,7 @@ class FencingArm(SOFollower):
                     start_time,
                     min(end_time, output_source_time - recording.joint_delays_s.get(key, 0.0)),
                 )
-                target[key] = self._sample_joint(samples, sample_times, key, source_time)
+                target[key] = recording.sample_joint(samples, sample_times, key, source_time)
             action = {
                 key: previous[key] + max(-max_step, min(max_step, target[key] - previous[key]))
                 for key in FENCING_ARM_JOINT_KEYS

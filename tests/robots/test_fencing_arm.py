@@ -6,13 +6,12 @@
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
 
-from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
 
 from lerobot.motors import Motor, MotorNormMode
 from lerobot.motors.feetech import FeetechMotorsBus
 from lerobot.robots.fencing_arm import FencingArm, FencingArmConfig
-from lerobot.robots.fencing_arm.poses import FENCING_ARM_JOINT_KEYS
+from lerobot.robots.fencing_arm.poses import FENCING_ARM_JOINT_KEYS, RecordedMotion
 from lerobot.robots.so_follower import SOFollower
 from lerobot.robots.utils import make_robot_from_config
 
@@ -214,7 +213,8 @@ def test_move_to_pose_synchronizes_joints_with_different_travel():
 def test_play_recording_samples_feedback_when_telemetry_is_due():
     positions = dict.fromkeys(FENCING_ARM_JOINT_KEYS, 0.0)
     target = dict.fromkeys(FENCING_ARM_JOINT_KEYS, 1.0)
-    recording = SimpleNamespace(
+    recording = RecordedMotion(
+        sample_fps=10,
         samples=[
             {"time_s": 0.0, "positions": positions},
             {"time_s": 0.1, "positions": target},
@@ -242,7 +242,8 @@ def test_play_recording_samples_feedback_when_telemetry_is_due():
 def test_play_recording_default_step_cap_allows_ten_degree_updates():
     positions = dict.fromkeys(FENCING_ARM_JOINT_KEYS, 0.0)
     target = dict.fromkeys(FENCING_ARM_JOINT_KEYS, 10.0)
-    recording = SimpleNamespace(
+    recording = RecordedMotion(
+        sample_fps=10,
         samples=[
             {"time_s": 0.0, "positions": positions},
             {"time_s": 0.1, "positions": target},

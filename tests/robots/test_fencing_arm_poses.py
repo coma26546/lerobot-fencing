@@ -180,7 +180,6 @@ def test_riposte_variants(tmp_path, parry):
     arm.pose_store = store
     arm.motion_endpoint.side_effect = lambda name: FencingArm.motion_endpoint(arm, name)
     arm._smooth_recording_samples = FencingArm._smooth_recording_samples
-    arm._sample_joint = FencingArm._sample_joint
     for cut in (3, 4, 5):
         store.save(f"cut{cut}", _pose(cut))
     store.save_motion("finish", ["cut3", "cut4"])
@@ -205,3 +204,81 @@ def test_riposte_variants(tmp_path, parry):
         assert arm.move_to_pose.call_args.kwargs["target"] == start
     with pytest.raises(ValueError, match="already exist"):
         _riposte_variants(arm, config)
+
+
+def test_elbow_target_after_trim_in_playback_and_drills(tmp_path):
+    from unittest.mock import MagicMock, patch
+
+    from lerobot.robots.fencing_arm import FencingArm
+    from lerobot.robots.fencing_robot.session import MoveSettings, prepare_move
+
+    store = FencingArmPoseStore(tmp_path / "arm.json", "motor_degrees", 2.0)
+    joint = "elbow_roll.pos"
+    samples = [{"time_s": t, "positions": _pose(10 * t)} for t in (0, 1.5)]
+    store.save_recording("cut3", 30, samples)
+    data = json.loads(store.path.read_text())
+    data["recordings"]["cut3"].update(
+        trim_start_s=0.5,
+        joint_targets={
+            joint: {"target_deg": 90, "start_fraction": 0.4, "end_fraction": 0.85, "easing": "smoothstep"}
+        },
+    )
+    store.path.write_text(json.dumps(data))
+    arm = FencingArm.__new__(FencingArm)
+    arm.pose_store = store
+    arm.telemetry_recorder = None
+    arm.get_observation = MagicMock(return_value=_pose(5))
+    arm.send_action = MagicMock(side_effect=lambda action: action)
+    robot = MagicMock(arm=arm)
+    plan = prepare_move(robot, MoveSettings("cut3"), 1)
+    with patch("lerobot.robots.fencing_arm.fencing_arm.time.sleep"):
+        arm.play_recording("cut3", fps=40)
+    commands = [call.args[0] for call in arm.send_action.call_args_list]
+    assert commands[16] == pytest.approx(_pose(9))
+    assert commands[25][joint] == pytest.approx((14.25 + 90) / 2)
+    assert all(command[joint] == 90 for command in commands[34:])
+    assert commands[-1] == arm.motion_endpoint("cut3") == _pose(15) | {joint: 90}
+    for i, command in enumerate(commands):
+        assert command == pytest.approx(plan.sample({}, i / 40))
+    assert store.load_recording("cut3").samples == samples
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [{}, {"target_deg": True}, {"target_deg": 90, "end_fraction": 0}, {"target_deg": 90, "easing": "bad"}],
+)
+def test_invalid_joint_target(tmp_path, spec):
+    store = FencingArmPoseStore(tmp_path / "arm.json", "motor_degrees", 2.0)
+    store.save_recording("cut4", 30, [{"time_s": t, "positions": _pose()} for t in (0, 1)])
+    data = json.loads(store.path.read_text())
+    data["recordings"]["cut4"]["joint_targets"] = {"elbow_roll.pos": spec}
+    store.path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="joint_targets"):
+        store.load_recording("cut4")
+
+
+def test_delayed_target_after_smoothing(tmp_path):
+    from unittest.mock import MagicMock
+
+    from lerobot.robots.fencing_arm import FencingArm
+    from lerobot.robots.fencing_robot.session import MoveSettings, prepare_move
+
+    store = FencingArmPoseStore(tmp_path / "arm.json", "motor_degrees", 2.0)
+    joint = "elbow_roll.pos"
+    store.save_recording("cut4", 1, [{"time_s": t, "positions": _pose(10 * t)} for t in (0, 1, 2)])
+    data = json.loads(store.path.read_text())
+    data["recordings"]["cut4"].update(
+        smoothing_window=3,
+        trim_end_s=1,
+        joint_delays_s={joint: 0.5},
+        joint_targets={joint: {"target_deg": 90, "end_fraction": 0.75}},
+    )
+    store.path.write_text(json.dumps(data))
+    arm = FencingArm.__new__(FencingArm)
+    arm.pose_store = store
+    plan = prepare_move(MagicMock(arm=arm), MoveSettings("cut4"), 1)
+    assert plan.duration_s == 1.5
+    assert plan.sample({}, 0.5)[joint] == 8
+    assert plan.sample({}, 1.0)[joint] < 90
+    assert plan.sample({}, 1.25)[joint] == 90
+    assert plan.sample({}, 1.5)[joint] == 90

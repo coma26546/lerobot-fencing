@@ -9,6 +9,7 @@
 import json
 import math
 import re
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -33,6 +34,14 @@ class MotionKeyframe:
 
 
 @dataclass(frozen=True)
+class JointTarget:
+    target_deg: float
+    start_fraction: float
+    end_fraction: float
+    easing: str
+
+
+@dataclass(frozen=True)
 class RecordedMotion:
     sample_fps: float
     trim_start_s: float
@@ -42,6 +51,29 @@ class RecordedMotion:
     joint_delays_s: dict[str, float]
     samples: list[dict]
     start_positions: dict[str, float] | None = None
+    joint_targets: dict[str, JointTarget] = field(default_factory=dict)
+
+    def sample_joint(self, samples: list[dict], times: list[float], key: str, stamp: float) -> float:
+        """Interpolate smoothed samples at the joint's delay-adjusted source time."""
+        right = min(len(times) - 1, bisect_right(times, stamp))
+        left = max(0, right - 1)
+        span = times[right] - times[left]
+        fraction = (stamp - times[left]) / span if span else 0.0
+        a, b = samples[left]["positions"][key], samples[right]["positions"][key]
+        value = a + (b - a) * fraction
+        target = self.joint_targets.get(key)
+        if target is None:
+            return value
+
+        duration = times[-1] - self.trim_end_s - self.trim_start_s
+        progress = (stamp - self.trim_start_s) / duration
+        if progress <= target.start_fraction:
+            return value
+        if progress >= target.end_fraction:
+            return target.target_deg
+        local = (progress - target.start_fraction) / (target.end_fraction - target.start_fraction)
+        weight = FencingArmPoseStore._ease(local, target.easing)
+        return value + (target.target_deg - value) * weight
 
 
 class FencingArmPoseStore:
@@ -254,6 +286,7 @@ class FencingArmPoseStore:
             joint_delays_s=joint_delays_s,
             samples=samples,
             start_positions=start_positions,
+            joint_targets=self._parse_joint_targets(name, recording.get("joint_targets", {})),
         )
 
     def _load_derived_recording(
@@ -319,7 +352,37 @@ class FencingArmPoseStore:
             joint_delays_s=joint_delays_s,
             samples=samples,
             start_positions=base.start_positions,
+            joint_targets=base.joint_targets
+            | self._parse_joint_targets(name, recording.get("joint_targets", {})),
         )
+
+    def _parse_joint_targets(self, name: str, targets: object) -> dict[str, JointTarget]:
+        if not isinstance(targets, dict):
+            raise ValueError(f"Recording {name!r} joint_targets must be an object")
+        if targets and self.coordinate_system != "motor_degrees":
+            raise ValueError(f"Recording {name!r} joint_targets require motor_degrees")
+        parsed = {}
+        for key, spec in targets.items():
+            label = f"Recording {name!r} joint_targets[{key!r}]"
+            if key not in FENCING_ARM_JOINT_KEYS or not isinstance(spec, dict):
+                raise ValueError(f"{label} requires a known joint and a target object")
+            angle = spec.get("target_deg")
+            start = spec.get("start_fraction", 0.0)
+            end = spec.get("end_fraction", 1.0)
+            easing = spec.get("easing", "smoothstep")
+            for number in (angle, start, end):
+                if (
+                    isinstance(number, bool)
+                    or not isinstance(number, (int, float))
+                    or not math.isfinite(number)
+                ):
+                    raise ValueError(f"{label} requires finite target_deg and fractions")
+            if not 0 <= start < end <= 1:
+                raise ValueError(f"{label} requires 0 <= start_fraction < end_fraction <= 1")
+            if easing not in MOTION_EASINGS:
+                raise ValueError(f"{label} easing must be one of {MOTION_EASINGS}")
+            parsed[key] = JointTarget(float(angle), float(start), float(end), easing)
+        return parsed
 
     @staticmethod
     def _parse_joint_delays(name: str, delays: object) -> dict[str, float]:
