@@ -472,6 +472,12 @@ shortcuts: `1=cut5`, `2=cut4`, `3=cut3`, `4=parry4`, `5=parry5`, and `6=parry3`.
 as soon as a pose, keyframe motion, or recording named `parry3` exists. The JSON pose file is reloaded before
 each selected move, so saved edits take effect without restarting the console.
 
+After `parry2`, `parry3`, `parry4` or `parry5`, press Enter to return to standby or choose a
+riposte with the same cut shortcuts (`1=cut5`, `2=cut4`, `3=cut3`) and press Enter.
+For example, enter `4` then `1` to play `parry4` followed by `parry4_to_cut5`.
+If the move is missing, the console prints `Move not programmed` and keeps the parry while
+you choose again. After the riposte, press Enter to return to standby.
+
 Add `--action_delay_s=3` to the console command to wait three seconds after entering a move number or name
 before motion begins. The delay applies to the selected action, not the automatic return to en garde.
 

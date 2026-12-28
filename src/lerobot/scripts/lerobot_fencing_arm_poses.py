@@ -481,6 +481,9 @@ MOVE_CONSOLE_SHORTCUTS = {
 
 
 def _execute_named_move(arm: FencingArm, name: str, config: MoveConsoleConfig) -> None:
+    if config.action_delay_s > 0:
+        print(f"Moving to {name!r} in {config.action_delay_s:g} seconds...")
+        time.sleep(config.action_delay_s)
     if arm.pose_store.has_recording(name):
         _play_recording(arm, name, config)
         return
@@ -500,6 +503,25 @@ def _execute_named_move(arm: FencingArm, name: str, config: MoveConsoleConfig) -
             easing=keyframe.easing,
             joint_timing=keyframe.joint_timing,
         )
+
+
+def _choose_riposte(arm: FencingArm, parry: str, standby: str) -> str | None:
+    while True:
+        choice = input(
+            f"Holding {parry}. Riposte: 1=cut5, 2=cut4, 3=cut3. "
+            f"Enter a number or cut name, or press ENTER to return to {standby}: "
+        ).strip().lower()
+        if not choice:
+            return None
+        cut = MOVE_CONSOLE_SHORTCUTS.get(choice, choice)
+        if cut not in {"cut3", "cut4", "cut5"}:
+            print("Choose 1, 2, 3, cut5, cut4 or cut3.")
+            continue
+        name = f"{parry}_to_{cut}"
+        store = arm.pose_store
+        if store.has_recording(name) or store.has_motion(name) or name in store.names():
+            return name
+        print(f"Move not programmed: {name}")
 
 
 @draccus.wrap()
@@ -541,17 +563,23 @@ def move_console(config: MoveConsoleConfig) -> None:
             if name.lower() in {"q", "quit", "exit"}:
                 break
             name = MOVE_CONSOLE_SHORTCUTS.get(name, name)
+            return_requested = False
             try:
-                if config.action_delay_s > 0:
-                    print(f"Moving to {name!r} in {config.action_delay_s:g} seconds...")
-                    time.sleep(config.action_delay_s)
                 _execute_named_move(arm, name, config)
+                if name in {"parry2", "parry3", "parry4", "parry5"}:
+                    riposte = _choose_riposte(arm, name, config.standby_pose)
+                    if riposte is None:
+                        return_requested = True
+                    else:
+                        name = riposte
+                        _execute_named_move(arm, name, config)
             except (ValueError, TimeoutError) as error:
                 print(f"Move {name!r} failed: {error}")
-            input(
-                f"Holding current position. Press ENTER to return to {config.standby_pose!r}, "
-                "or Ctrl+C to abort."
-            )
+            if not return_requested:
+                input(
+                    f"Holding current position. Press ENTER to return to {config.standby_pose!r}, "
+                    "or Ctrl+C to abort."
+                )
             arm.move_to_pose(
                 config.standby_pose,
                 max_step=config.standby_max_step,

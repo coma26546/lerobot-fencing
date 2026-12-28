@@ -155,3 +155,33 @@ class RestShutdownTests(unittest.TestCase):
             inspect.unwrap(scripts.move_console)(config)
         calls = [entry[0] for entry in self.arm.mock_calls]
         self.assertLess(calls.index("move_to_rest"), calls.index("disconnect"))
+
+    def test_console_missing_riposte_retries_without_returning(self):
+        config = scripts.MoveConsoleConfig(robot=self.config.robot, action_delay_s=1)
+        store = self.arm.pose_store
+        store.has_recording.side_effect = {"parry4", "parry4_to_cut5"}.__contains__
+        store.has_motion.return_value = False
+        store.names.return_value = []
+        with (
+            patch.object(scripts, "FencingArm", return_value=self.arm),
+            patch("builtins.input", side_effect=["", "4", "2", "1", "", "q"]),
+            patch("builtins.print") as output,
+            patch.object(scripts.time, "sleep") as delay,
+        ):
+            inspect.unwrap(scripts.move_console)(config)
+        output.assert_any_call("Move not programmed: parry4_to_cut4")
+        self.assertEqual(delay.call_count, 2)
+        moves = [
+            args[0] for method, args, _ in self.arm.mock_calls if method in {"play_recording", "move_to_pose"}
+        ]
+        self.assertEqual(moves, ["enguard", "parry4", "parry4_to_cut5", "enguard"])
+
+    def test_console_enter_skips_riposte(self):
+        config = scripts.MoveConsoleConfig(robot=self.config.robot)
+        with (
+            patch.object(scripts, "FencingArm", return_value=self.arm),
+            patch("builtins.input", side_effect=["", "parry3", "", "q"]),
+        ):
+            inspect.unwrap(scripts.move_console)(config)
+        self.arm.play_recording.assert_called_once_with("parry3", fps=config.fps, max_step=config.max_step)
+        self.assertEqual(self.arm.move_to_pose.call_count, 2)
