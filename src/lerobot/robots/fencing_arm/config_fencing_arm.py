@@ -35,7 +35,7 @@ class FencingArmConfig(RobotConfig):
     # Mechanical reduction between the shoulder-pitch motor and joint output.
     # Joint commands currently remain in the Feetech motor coordinate space;
     # this value is available for future output-space kinematics/conversion.
-    shoulder_pitch_gear_ratio: float = 2.0
+    shoulder_pitch_gear_ratio: float = 1.0
 
     # Position-loop tuning for the weapon-bearing arm. The generic SO follower
     # deliberately halves the Feetech default P gain to reduce tabletop-arm

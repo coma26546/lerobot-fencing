@@ -9,6 +9,7 @@
 import json
 import math
 import re
+import warnings
 from bisect import bisect_right
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -111,7 +112,21 @@ class FencingArmPoseStore:
                 f"{self.coordinate_system!r}. Record new poses or restore the matching use_degrees setting."
             )
         stored_ratio = data.get("shoulder_pitch_gear_ratio")
-        if not isinstance(stored_ratio, (int, float)) or not math.isclose(
+        # This arm kept the old default after conversion to direct drive. Its samples
+        # are already motor angles. Update only the metadata on the next normal save.
+        if (
+            self.path.stem == "fencing_arm_01"
+            and self.coordinate_system == "motor_degrees"
+            and stored_ratio == 2.0
+            and self.shoulder_pitch_gear_ratio == 1.0
+        ):
+            warnings.warn(
+                "Loading fencing_arm_01 with legacy 2:1 metadata as direct drive. "
+                "Motor angles are unchanged. Check moves taught before the hardware change.",
+                stacklevel=1,
+            )
+            data["shoulder_pitch_gear_ratio"] = self.shoulder_pitch_gear_ratio
+        elif isinstance(stored_ratio, bool) or not isinstance(stored_ratio, (int, float)) or not math.isclose(
             stored_ratio, self.shoulder_pitch_gear_ratio
         ):
             raise ValueError(

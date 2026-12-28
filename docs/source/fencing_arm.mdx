@@ -24,11 +24,13 @@ The motors are split across two independently powered Feetech serial buses to pr
 |    4     | `elbow_roll`     |   STS3250   | Direct drive                      |
 |    5     | `wrist_pitch`    |   STS3215   | 12 V, 30 kg-cm version            |
 
-The software stores the shoulder-pitch reduction as `shoulder_pitch_gear_ratio=2.0`. Position observations
-and actions currently remain in **motor-shaft coordinates**. With the default degree normalization, a 20°
-shoulder-pitch motor movement produces approximately 10° at the joint output. The reduction approximately
-doubles output torque, ignoring transmission losses. Account for this when defining physical joint limits,
-kinematics, or a URDF.
+Shoulder pitch is direct drive (`shoulder_pitch_gear_ratio=1.0`). Observations and commands
+use motor-shaft coordinates. Changing the ratio metadata does not rescale motor angles.
+
+For `fencing_arm_01`, motor-degree files carrying the old 2:1 default load unchanged.
+The next save updates the ratio metadata to 1.0. Check poses taught with the reduction
+installed before replaying them, including rest and en garde. The same motor angle
+can produce a different physical pose after a mechanical change.
 
 ## Install the project
 
@@ -96,9 +98,7 @@ the same `--robot.id` whenever controlling this physical arm. To recalibrate, ru
 `c` when asked whether to reuse the existing calibration.
 
 > [!CAUTION]
-> The shoulder-pitch motor turns twice as far as the shoulder-pitch output because of its 2:1 reduction. Move
-> the physical joint through its safe output range during calibration; do not rotate the output past its
-> mechanical limits in an attempt to produce a full motor revolution.
+> Move the shoulder through its safe range during calibration. Stay within the mechanical limits.
 
 ## First connection and observation check
 
@@ -194,8 +194,7 @@ its keyframe sequence.
 
 Pose and motion names use lowercase letters, numbers, underscores, and hyphens. They must begin with a
 letter. Files are stored in the arm's `poses` directory beside its calibration data. They also record the
-normalization mode and shoulder gear ratio; the software refuses to load them if those settings no longer
-match.
+normalization mode and shoulder gear ratio. Mismatches are rejected except for the legacy file described above.
 
 > [!WARNING]
 > Torque turns off during recording, so gravity may make the arm drop immediately. Remove the weapon and
@@ -603,7 +602,7 @@ wrist_pitch.pos
 Before using `lerobot-teleoperate` or collecting demonstrations with `lerobot-record`, add either:
 
 - a five-axis FencingArm leader/teleoperator that emits those exact keys, or
-- a processor that deliberately maps another input device onto those keys and handles the 2:1 shoulder ratio.
+- a processor that deliberately maps another input device onto those keys in motor coordinates.
 
 Once a compatible teleoperator named `TELEOP_TYPE` exists, the command shape will be:
 
@@ -667,7 +666,7 @@ and can move immediately after connection.
 3. Calibrate conservative physical limits and inspect observations without commanding motion.
 4. Test one joint at a time with a small `max_relative_target`.
 5. Decide whether policies should use motor angles or physical output-joint angles.
-6. Add a URDF and kinematics using a 2:1 shoulder-pitch transmission.
+6. Add a URDF and kinematics using direct-drive shoulder pitch.
 7. Implement a compatible teleoperator or action-mapping processor.
 8. Add cameras and collect short, low-speed datasets.
 9. Add joint-specific limits, velocity limits, and task-level safety constraints before fencing motions.
@@ -679,7 +678,7 @@ For combined control and scripted drills, see [Fencing robot](./fencing_robot).
 
 - Control mode is joint-position control through the Feetech bus.
 - The arm has no gripper action.
-- The 2:1 ratio is recorded in configuration but is not automatically applied to actions or observations.
+- The shoulder-pitch ratio defaults to 1:1.
 - Calibration measures each joint's safe range; no joint is assumed to rotate continuously.
 - There is not yet a FencingArm URDF, inverse kinematics implementation, dedicated teleoperator, or
   fencing-specific collision/speed controller.

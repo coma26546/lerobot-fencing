@@ -163,6 +163,30 @@ def test_pose_file_rejects_coordinate_changes(tmp_path):
     with pytest.raises(ValueError, match="coordinate"):
         FencingArmPoseStore(path, "normalized_range_m100_100", 2.0).load("enguard")
 
+def test_direct_drive_preserves_legacy_motor_angles(tmp_path):
+    path = tmp_path / "fencing_arm_01.json"
+    old = FencingArmPoseStore(path, "motor_degrees", 2.0)
+    old.save("rest", _pose(10))
+    old.save_recording("parry5", 30, [{"time_s": i, "positions": _pose(i * 30)} for i in (0, 1)])
+    original = path.read_bytes()
+    direct = FencingArmPoseStore(path, "motor_degrees", 1.0)
+    with pytest.warns(UserWarning, match="direct drive"):
+        assert direct.load("rest") == _pose(10)
+        assert direct.load_recording("parry5") == old.load_recording("parry5")
+        assert path.read_bytes() == original
+        direct.save("enguard", _pose())
+    saved = json.loads(path.read_text())
+    assert saved["shoulder_pitch_gear_ratio"] == 1.0
+    assert saved["recordings"] == json.loads(original)["recordings"]
+
+
+def test_other_arms_still_reject_ratio_mismatch(tmp_path):
+    path = tmp_path / "another_arm.json"
+    FencingArmPoseStore(path, "motor_degrees", 2.0).save("rest", _pose())
+    with pytest.raises(ValueError, match="gear ratio"):
+        FencingArmPoseStore(path, "motor_degrees", 1.0).load("rest")
+
+
 @pytest.mark.parametrize("parry", ["parry2", "parry3", "parry4", "parry5"])
 def test_riposte_variants(tmp_path, parry):
     from unittest.mock import MagicMock

@@ -23,7 +23,7 @@ def test_fencing_arm_has_distinct_registered_type():
     assert FencingArm.config_class is FencingArmConfig
     assert FencingArm.name == "fencing_arm"
     assert issubclass(FencingArm, SOFollower)
-    assert config.shoulder_pitch_gear_ratio == 2.0
+    assert config.shoulder_pitch_gear_ratio == 1.0
     assert config.position_p_coefficient == 32
     assert config.position_i_coefficient == 2
     assert config.position_pid_gains == {
