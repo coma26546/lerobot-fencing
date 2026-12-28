@@ -99,6 +99,8 @@
 - sections:
   - local: fencing_arm
     title: FencingArm
+  - local: fencing_commands
+    title: Fencing commands
   - local: fencing_robot
     title: Fencing robot (arm and drive)
   - local: fencing_parry_drill

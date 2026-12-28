@@ -1,0 +1,191 @@
+# Fencing commands on the Pi
+
+Open the repository and pull updates.
+
+```bash
+cd ~/lerobot-fencing && git pull --ff-only
+```
+
+Check USB port assignments.
+
+```bash
+ls -l /dev/serial/by-id/
+```
+
+## Playback
+
+Open the console. Use 1/2/3 for cuts 5/4/3 and 4/5/6 for parries 4/5/3.
+
+```bash
+uv run lerobot-fencing-arm-console --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01
+```
+
+Open the console with a three-second action delay.
+
+```bash
+uv run lerobot-fencing-arm-console --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --action_delay_s=3
+```
+
+Replay `cut3`.
+
+```bash
+uv run lerobot-fencing-arm-run-pose --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --pose=cut3
+```
+
+Replay `cut4`.
+
+```bash
+uv run lerobot-fencing-arm-run-pose --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --pose=cut4
+```
+
+Replay `cut5`.
+
+```bash
+uv run lerobot-fencing-arm-run-pose --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --pose=cut5
+```
+
+Replay `parry3`.
+
+```bash
+uv run lerobot-fencing-arm-run-pose --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --pose=parry3
+```
+
+Replay `parry4`.
+
+```bash
+uv run lerobot-fencing-arm-run-pose --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --pose=parry4
+```
+
+Replay `parry5`.
+
+```bash
+uv run lerobot-fencing-arm-run-pose --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --pose=parry5
+```
+
+Replay `parry4_to_cut5`.
+
+```bash
+uv run lerobot-fencing-arm-run-pose --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --pose=parry4_to_cut5
+```
+
+## Hand recording
+
+List missing and derived ripostes without moving the arm.
+
+```bash
+uv run python examples/fencing_robot/record_ripostes.py --list
+```
+
+Record remaining ripostes one by one. Support the arm before releasing torque.
+
+```bash
+uv run python examples/fencing_robot/record_ripostes.py
+```
+
+Record or replace a basic cut from en garde. Change the motion name as needed.
+
+```bash
+uv run lerobot-fencing-arm-record-motion --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --motion=cut3
+```
+
+Record or replace a parry from en garde.
+
+```bash
+uv run lerobot-fencing-arm-record-motion --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --motion=parry4
+```
+
+Record or replace one riposte from the saved parry endpoint.
+
+```bash
+uv run lerobot-fencing-arm-record-motion --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --start_from=parry4 --motion=parry4_to_cut5
+```
+
+Save the en garde pose.
+
+```bash
+uv run lerobot-fencing-arm-record-pose --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --pose=enguard
+```
+
+Save the supported rest pose.
+
+```bash
+uv run lerobot-fencing-arm-record-pose --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --pose=rest
+```
+
+## Editing
+
+Back up the pose file.
+
+```bash
+cp ~/.cache/huggingface/lerobot/calibration/robots/fencing_arm/poses/fencing_arm_01.json ~/.cache/huggingface/lerobot/calibration/robots/fencing_arm/poses/fencing_arm_01.json.$(date +%Y%m%d_%H%M%S).bak
+```
+
+Edit trims, speed, smoothing, joint delays and targets.
+
+```bash
+nano ~/.cache/huggingface/lerobot/calibration/robots/fencing_arm/poses/fencing_arm_01.json
+```
+
+Check JSON syntax after editing.
+
+```bash
+uv run python -m json.tool ~/.cache/huggingface/lerobot/calibration/robots/fencing_arm/poses/fencing_arm_01.json >/dev/null && echo 'Valid JSON'
+```
+
+## Diagnostics
+
+Check en garde tracking.
+
+```bash
+uv run lerobot-fencing-arm-enguard-check --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01
+```
+
+Replay cut 3 and save motor 4 telemetry.
+
+```bash
+uv run lerobot-fencing-arm-run-telemetry --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --pose=cut3 --motor_name=elbow_roll --telemetry_fps=30
+```
+
+Measure five soft hits in parry 4.
+
+```bash
+uv run lerobot-fencing-arm-contact-test --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --pose=parry4 --name="soft hit"
+```
+
+Measure five medium hits in parry 4.
+
+```bash
+uv run lerobot-fencing-arm-contact-test --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --pose=parry4 --name="medium hit"
+```
+
+Wait in parry 4 for contact and prompt for riposte playback.
+
+```bash
+uv run lerobot-fencing-arm-parry-test --robot.port_1=/dev/ttyACM2 --robot.port_2=/dev/ttyACM1 --robot.id=fencing_arm_01 --threshold=50
+```
+
+## Drills
+
+Validate the stationary feint drill without connecting.
+
+```bash
+uv run --extra feetech --extra roboclaw lerobot-fencing-robot-session --config_path=examples/fencing_robot/feint_cut_drill_session.json --dry_run=true
+```
+
+Run the stationary feint drill.
+
+```bash
+uv run --extra feetech --extra roboclaw lerobot-fencing-robot-session --config_path=examples/fencing_robot/feint_cut_drill_session.json --dry_run=false
+```
+
+Validate the retreat drill with wheel movement without connecting.
+
+```bash
+uv run --extra feetech --extra roboclaw lerobot-fencing-robot-session --config_path=examples/fencing_robot/retreat_parry3_session.json --dry_run=true
+```
+
+Run the retreat drill with wheel movement.
+
+```bash
+uv run --extra feetech --extra roboclaw lerobot-fencing-robot-session --config_path=examples/fencing_robot/retreat_parry3_session.json --dry_run=false
+```
