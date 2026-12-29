@@ -269,26 +269,34 @@ class FencingArmPoseStore:
         self._validate_name(name)
         data = self._read()
         recording = self._load_recording(name, data, set())
-        settings = data["recordings"][name].get("cut_tail")
-        return self._trim_cut_tail(recording, settings)
+        entry = data["recordings"][name]
+        recording = self._trim_cut_tail(
+            recording, entry.get("cut_start", data.get("cut_start")), leading=True
+        )
+        return self._trim_cut_tail(recording, entry.get("cut_tail", data.get("cut_tail")))
 
-    def _trim_cut_tail(self, recording: RecordedMotion, settings: object) -> RecordedMotion:
-        """Remove only a quiet suffix; never stop at an earlier pause followed by movement."""
+    def _trim_cut_tail(
+        self, recording: RecordedMotion, settings: object, *, leading: bool = False
+    ) -> RecordedMotion:
+        """Remove a quiet prefix or suffix without mistaking an internal pause for an edge."""
         if settings is None or settings is False:
             return recording
+        label = "cut_start" if leading else "cut_tail"
+        fraction_key = "search_before_fraction" if leading else "search_after_fraction"
         if not isinstance(settings, dict) or self.coordinate_system != "motor_degrees":
-            raise ValueError("cut_tail requires an object and motor_degrees coordinates")
-        if set(settings) - {"max_motion_deg", "quiet_s", "keep_s", "search_after_fraction"}:
-            raise ValueError("Unknown cut_tail setting")
+            raise ValueError(f"{label} requires an object and motor_degrees coordinates")
+        if set(settings) - {"max_motion_deg", "quiet_s", "keep_s", fraction_key}:
+            raise ValueError(f"Unknown {label} setting")
         threshold = settings.get("max_motion_deg", 1.0)
         quiet = settings.get("quiet_s", 0.25)
         keep = settings.get("keep_s", 0.05)
-        search = settings.get("search_after_fraction", 0.5)
+        search = settings.get(fraction_key, 0.5)
         for value in (threshold, quiet, keep, search):
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-                raise ValueError("cut_tail settings must be finite numbers")
-        if threshold <= 0 or quiet <= 0 or keep < 0 or not 0 <= search < 1:
-            raise ValueError("Invalid cut_tail threshold, duration, or search fraction")
+                raise ValueError(f"{label} settings must be finite numbers")
+        valid_fraction = 0 < search <= 1 if leading else 0 <= search < 1
+        if threshold <= 0 or quiet <= 0 or keep < 0 or not valid_fraction:
+            raise ValueError(f"Invalid {label} threshold, duration, or search fraction")
 
         # Materialize smoothing and joint targets before changing the timeline, so
         # trimming cannot retime a target or discard a late target correction.
@@ -315,18 +323,27 @@ class FencingArmPoseStore:
         rows = [{"time_s": start, "positions": positions(start)}]
         rows.extend(row for row in samples if start < row["time_s"] < end)
         rows.append({"time_s": end, "positions": positions(end)})
-        low = dict(rows[-1]["positions"])
+        edge_rows = rows if leading else list(reversed(rows))
+        low = dict(edge_rows[0]["positions"])
         high = dict(low)
-        cutoff = end
-        for row in reversed(rows[:-1]):
+        cutoff = start if leading else end
+        for row in edge_rows[1:]:
             for key in low:
                 low[key] = min(low[key], row["positions"][key])
                 high[key] = max(high[key], row["positions"][key])
             if any(high[key] - low[key] > threshold for key in low):
                 break
             cutoff = row["time_s"]
-        if end - cutoff < quiet:
+        quiet_duration = cutoff - start if leading else end - cutoff
+        if quiet_duration < quiet:
             return recording
+        if leading:
+            cutoff = min(cutoff, start + (end - start) * search)
+            cutoff = max(start, cutoff - keep)
+            if cutoff >= end:
+                return recording
+            return replace(recording, samples=samples, smoothing_window=1, joint_targets={},
+                           trim_start_s=cutoff)
         cutoff = max(cutoff, start + (end - start) * search)
         cutoff = min(end, cutoff + keep)
         return replace(recording, samples=samples, smoothing_window=1, joint_targets={},

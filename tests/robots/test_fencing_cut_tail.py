@@ -1,6 +1,9 @@
 """Quiet-tail detection without hardware or changes to saved source samples."""
 
 import unittest
+import json
+import tempfile
+from pathlib import Path
 from dataclasses import replace
 
 from lerobot.robots.fencing_arm.poses import (
@@ -9,6 +12,33 @@ from lerobot.robots.fencing_arm.poses import (
 
 
 class CutTailTests(unittest.TestCase):
+    def test_quiet_start_and_internal_pause(self):
+        store = FencingArmPoseStore(None, "motor_degrees", 2)
+        r = self.recording([0, 0.1, 0, 0.1, 0, 10, 20, 20, 20, 20])
+        result = store._trim_cut_tail(r, {}, leading=True)
+        self.assertAlmostEqual(result.trim_start_s, 0.35)
+        self.assertEqual(result.trim_end_s, 0)
+        moving = self.recording([0, 10, 20, 20, 20, 20, 30])
+        self.assertIs(store._trim_cut_tail(moving, {}, leading=True), moving)
+
+    def test_global_defaults_and_per_recording_disable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = FencingArmPoseStore(Path(directory) / "poses.json", "motor_degrees", 2)
+            r = self.recording([0, 0, 0, 0, 0, 10, 20, 20, 20, 20, 20])
+            store.save_recording("cut3", 10, r.samples)
+            data = store._read()
+            data["cut_start"] = {}
+            data["cut_tail"] = {}
+            store._write(data)
+            result = store.load_recording("cut3")
+            self.assertGreater(result.trim_start_s, 0)
+            self.assertGreater(result.trim_end_s, 0)
+            data["recordings"]["cut3"]["cut_start"] = False
+            data["recordings"]["cut3"]["cut_tail"] = False
+            store._write(data)
+            result = store.load_recording("cut3")
+            self.assertEqual((result.trim_start_s, result.trim_end_s), (0, 0))
+
     def recording(self, values):
         return RecordedMotion(
             sample_fps=10, trim_start_s=0, trim_end_s=0, playback_speed=2,

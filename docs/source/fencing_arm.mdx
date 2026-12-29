@@ -227,6 +227,33 @@ joints synchronized instead of allowing short-distance joints to finish before l
 
 ### Automatically trim a quiet cut tail
 
+Both `cut_start` and `cut_tail` can be set at the JSON top level (beside `recordings`)
+as defaults for all recordings, including parries and ripostes:
+
+```json
+"cut_start": {
+  "max_motion_deg": 1.0,
+  "quiet_s": 0.25,
+  "keep_s": 0.05,
+  "search_before_fraction": 0.5
+},
+"cut_tail": {
+  "max_motion_deg": 1.0,
+  "quiet_s": 0.25,
+  "keep_s": 0.05,
+  "search_after_fraction": 0.5
+},
+```
+
+`cut_start` removes a quiet prefix, retaining `keep_s` before significant movement begins.
+`search_before_fraction` limits the start trim to the first half of the manually trimmed
+recording by default. Start trimming runs first; tail search fractions then refer to the
+remaining interval. All times use original recording seconds. Smoothing and joint targets
+are materialized before trimming to preserve their original timing.
+An individual recording's object replaces the corresponding global object (it does not merge);
+`false` or `null` disables that edge's automatic trim for that recording. Remove existing
+per-recording objects to use the global defaults. No samples on disk are changed.
+
 Add this field inside an individual entry under `recordings`, beside `playback_speed`:
 
 ```json
@@ -249,7 +276,7 @@ Detection uses recorded positions with smoothing and joint targets applied, not 
 feedback. It keeps later joint-delay playback intact. It does not establish physical settling
 or make all cuts equally long; use playback speed to match their resulting durations.
 Original JSON samples are never rewritten. Remove `cut_tail` or set it to `false` to disable it.
-It requires degree coordinates. Put it on each cut you want to trim; it is not inherited
+It requires degree coordinates. Local settings are not inherited
 from derived recordings. Existing derived-recording support remains compatible.
 
 ### Per-joint arrival tolerances
