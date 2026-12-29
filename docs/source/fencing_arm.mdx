@@ -225,6 +225,33 @@ joints synchronized instead of allowing short-distance joints to finish before l
 
 ## Smooth and edit a recorded motion
 
+### Automatically trim a quiet cut tail
+
+Add this field inside an individual entry under `recordings`, beside `playback_speed`:
+
+```json
+"cut_tail": {
+  "max_motion_deg": 1.0,
+  "quiet_s": 0.25,
+  "keep_s": 0.05,
+  "search_after_fraction": 0.5
+},
+```
+
+The loader finds the longest ending interval where every joint stays within a 1-degree
+range. If that interval lasts at least `quiet_s`, it removes the tail while retaining
+`keep_s` after the quiet interval begins. It never ends before `search_after_fraction`
+of the manually trimmed recording. All times are original recording seconds, before
+playback speed and joint delays. A pause followed by further significant movement is
+not an ending. If no qualifying tail exists, manual trimming is unchanged.
+
+Detection uses recorded positions with smoothing and joint targets applied, not live motor
+feedback. It keeps later joint-delay playback intact. It does not establish physical settling
+or make all cuts equally long; use playback speed to match their resulting durations.
+Original JSON samples are never rewritten. Remove `cut_tail` or set it to `false` to disable it.
+It requires degree coordinates. Put it on each cut you want to trim; it is not inherited
+from derived recordings. Existing derived-recording support remains compatible.
+
 ### Per-joint arrival tolerances
 
 The pose JSON accepts a top-level `joint_tolerances` object beside `poses`, `motions`, and

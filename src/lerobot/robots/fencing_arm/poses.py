@@ -11,7 +11,7 @@ import math
 import re
 import warnings
 from bisect import bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 FENCING_ARM_JOINT_KEYS = (
@@ -268,7 +268,69 @@ class FencingArmPoseStore:
     def load_recording(self, name: str) -> RecordedMotion:
         self._validate_name(name)
         data = self._read()
-        return self._load_recording(name, data, set())
+        recording = self._load_recording(name, data, set())
+        settings = data["recordings"][name].get("cut_tail")
+        return self._trim_cut_tail(recording, settings)
+
+    def _trim_cut_tail(self, recording: RecordedMotion, settings: object) -> RecordedMotion:
+        """Remove only a quiet suffix; never stop at an earlier pause followed by movement."""
+        if settings is None or settings is False:
+            return recording
+        if not isinstance(settings, dict) or self.coordinate_system != "motor_degrees":
+            raise ValueError("cut_tail requires an object and motor_degrees coordinates")
+        if set(settings) - {"max_motion_deg", "quiet_s", "keep_s", "search_after_fraction"}:
+            raise ValueError("Unknown cut_tail setting")
+        threshold = settings.get("max_motion_deg", 1.0)
+        quiet = settings.get("quiet_s", 0.25)
+        keep = settings.get("keep_s", 0.05)
+        search = settings.get("search_after_fraction", 0.5)
+        for value in (threshold, quiet, keep, search):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ValueError("cut_tail settings must be finite numbers")
+        if threshold <= 0 or quiet <= 0 or keep < 0 or not 0 <= search < 1:
+            raise ValueError("Invalid cut_tail threshold, duration, or search fraction")
+
+        # Materialize smoothing and joint targets before changing the timeline, so
+        # trimming cannot retime a target or discard a late target correction.
+        source = recording.samples
+        radius = recording.smoothing_window // 2
+        smoothed = []
+        for index, sample in enumerate(source):
+            neighbors = source[max(0, index - radius):index + radius + 1]
+            smoothed.append({"time_s": sample["time_s"], "positions": {
+                key: sum(row["positions"][key] for row in neighbors) / len(neighbors)
+                for key in FENCING_ARM_JOINT_KEYS
+            }})
+        times = [row["time_s"] for row in source]
+        samples = [{"time_s": stamp, "positions": {
+            key: recording.sample_joint(smoothed, times, key, stamp)
+            for key in FENCING_ARM_JOINT_KEYS
+        }} for stamp in times]
+        end = times[-1] - recording.trim_end_s
+        start = recording.trim_start_s
+        # Include interpolated trim boundaries, not samples outside the useful cut.
+        def positions(stamp):
+            return {key: recording.sample_joint(smoothed, times, key, stamp)
+                    for key in FENCING_ARM_JOINT_KEYS}
+        rows = [{"time_s": start, "positions": positions(start)}]
+        rows.extend(row for row in samples if start < row["time_s"] < end)
+        rows.append({"time_s": end, "positions": positions(end)})
+        low = dict(rows[-1]["positions"])
+        high = dict(low)
+        cutoff = end
+        for row in reversed(rows[:-1]):
+            for key in low:
+                low[key] = min(low[key], row["positions"][key])
+                high[key] = max(high[key], row["positions"][key])
+            if any(high[key] - low[key] > threshold for key in low):
+                break
+            cutoff = row["time_s"]
+        if end - cutoff < quiet:
+            return recording
+        cutoff = max(cutoff, start + (end - start) * search)
+        cutoff = min(end, cutoff + keep)
+        return replace(recording, samples=samples, smoothing_window=1, joint_targets={},
+                       trim_end_s=times[-1] - cutoff)
 
     def _load_recording(self, name: str, data: dict, resolving: set[str]) -> RecordedMotion:
         try:
