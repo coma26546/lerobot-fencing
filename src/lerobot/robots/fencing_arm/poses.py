@@ -147,6 +147,17 @@ class FencingArmPoseStore:
             file.write("\n")
         temporary_path.replace(self.path)
 
+    def load_joint_tolerances(self, name: str) -> dict[str, float]:
+        """Read per-joint absolute arrival tolerances for a pose or recording start."""
+        values = self._read().get("joint_tolerances", {}).get(name, {})
+        if not isinstance(values, dict):
+            raise ValueError(f"Invalid joint_tolerances for {name!r}")
+        for joint, value in values.items():
+            if (joint not in FENCING_ARM_JOINT_KEYS or isinstance(value, bool)
+                    or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0):
+                raise ValueError(f"Invalid joint tolerance for {name!r}: {joint!r}")
+        return {joint: float(value) for joint, value in values.items()}
+
     def load(self, name: str) -> dict[str, float]:
         self._validate_name(name)
         data = self._read()

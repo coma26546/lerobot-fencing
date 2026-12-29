@@ -199,6 +199,7 @@ class FencingArm(SOFollower):
         joint_timing: dict[str, dict[str, float]] | None = None,
         *,
         target: dict[str, float] | None = None,
+        joint_tolerances: dict[str, float] | None = None,
     ) -> dict[str, float]:
         """Move smoothly from the current position to a recorded pose."""
         if max_step <= 0:
@@ -217,6 +218,12 @@ class FencingArm(SOFollower):
 
         if target is None:
             target = self.pose_store.load(name)
+        if joint_tolerances is None:
+            joint_tolerances = self.pose_store.load_joint_tolerances(name)
+        for key, value in joint_tolerances.items():
+            if key not in FENCING_ARM_JOINT_KEYS or not math.isfinite(value) or value <= 0:
+                raise ValueError(f"Invalid joint tolerance: {key!r}")
+        tolerances = {key: joint_tolerances.get(key, tolerance) for key in FENCING_ARM_JOINT_KEYS}
         deadline = time.monotonic() + timeout_s
         observation = self.get_observation()
         start = {key: float(observation[key]) for key in FENCING_ARM_JOINT_KEYS}
@@ -241,17 +248,17 @@ class FencingArm(SOFollower):
             observation = self.get_observation()
             current = {key: float(observation[key]) for key in FENCING_ARM_JOINT_KEYS}
             deltas = {key: target[key] - current[key] for key in FENCING_ARM_JOINT_KEYS}
-            if max(abs(delta) for delta in deltas.values()) <= tolerance:
+            if all(abs(deltas[key]) <= tolerances[key] for key in deltas):
                 logger.info("FencingArm reached pose %r", name)
                 return target
             if time.monotonic() >= next_progress_log:
-                worst_joint = max(deltas, key=lambda key: abs(deltas[key]))
+                worst_joint = max(deltas, key=lambda key: abs(deltas[key]) / tolerances[key])
                 logger.info(
                     "Moving to %r: waiting on %s (error %.2f, tolerance %.2f)",
                     name,
                     worst_joint,
                     deltas[worst_joint],
-                    tolerance,
+                    tolerances[worst_joint],
                 )
                 next_progress_log = time.monotonic() + 2.0
             if trajectory_step < trajectory_steps:

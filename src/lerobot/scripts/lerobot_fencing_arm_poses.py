@@ -226,6 +226,7 @@ def _play_recording(arm: FencingArm, name: str, config: "RunPoseConfig | MoveCon
         arm.move_to_pose(
             f"{name} start",
             target=recording.start_positions,
+            joint_tolerances=arm.pose_store.load_joint_tolerances(name),
             max_step=config.standby_max_step,
             fps=config.standby_fps,
             timeout_s=config.timeout_s,

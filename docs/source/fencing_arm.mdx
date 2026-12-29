@@ -225,6 +225,25 @@ joints synchronized instead of allowing short-distance joints to finish before l
 
 ## Smooth and edit a recorded motion
 
+### Per-joint arrival tolerances
+
+The pose JSON accepts a top-level `joint_tolerances` object beside `poses`, `motions`, and
+`recordings`. Keys are saved pose names or recording names. For example:
+
+```json
+"joint_tolerances": {
+  "parry5_to_cut5": {"shoulder_pitch.pos": 7.0},
+  "parry5_to_cut4": {"shoulder_pitch.pos": 7.0},
+  "parry5_to_cut3": {"shoulder_pitch.pos": 7.0}
+}
+```
+
+For recordings this applies to the approach to `start_positions`; for standalone poses and
+keyframes it applies to arrival at the named pose. Values are absolute tolerances in motor
+coordinates (degrees by default), overriding the command-line tolerance for only those joints.
+Other joints keep their usual tolerance. Entries do not inherit through derived recordings.
+This permits starting with an offset; it does not correct tracking error or change joint limits.
+
 Newly recorded motions use `smoothstep` interpolation by default. It eases each transition in and out instead
 of changing velocity abruptly at a keyframe. Use `smootherstep` for an even softer start and stop, or `linear`
 for constant progress through a transition.
